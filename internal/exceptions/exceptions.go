@@ -1,15 +1,38 @@
 package exceptions
 
-type DataError error
+import (
+	"encoding/json"
+	"log/slog"
+	"net/http"
+)
 
-type NetworkError error
+type GatewayError struct {
+	Message    string `json:"message"`
+	Code       string `json:"code"`
+	HTTPStatus int    `json:"-"`
+}
 
-type RejectedError error
+func (e *GatewayError) Error() string {
+	return e.Message
+}
 
-type RetryExhaustedError error
+func (e *GatewayError) WriteError(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 
-type ConversionError error
+	HTTPStatus := e.HTTPStatus
+	if HTTPStatus == 0 {
+		HTTPStatus = http.StatusInternalServerError
+	}
 
-type StreamStateError error
+	w.WriteHeader(HTTPStatus)
 
-type CompatibilityError error
+	err := json.NewEncoder(w).Encode(struct {
+		Detail *GatewayError `json:"error"`
+	}{
+		Detail: e,
+	})
+
+	if err != nil {
+		slog.Error("failed to write gateway error response", "error", err)
+	}
+}
