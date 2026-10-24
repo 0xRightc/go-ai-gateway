@@ -1,0 +1,29 @@
+openai:
+  - "^gpt-[6-9](\\.[0-9]+)?-luna$"
+  - "^gpt-[6-9](\\.[0-9]+)?-terra$"
+  - "^gpt-[6-9](\\.[0-9]+)?-sol$"
+  - "^gpt-[6-9](\\.[0-9]+)?-astra$"
+
+gemini:
+  - "^gemini-[34]\\.[0-9]-(pro|pro-preview)$"
+  - "^gemini-[34]\\.[8-9]-(flash)$"
+  - "^gemini-[34]\\.[5-9]-(flash-lite)$"
+  - "^gemini-[4-9](\\.[0-9])?-(argon)$"
+
+claude:
+  - "^claude-fable-[5-9]-[1-9]$"
+  - "^claude-opus-[5-9]-[5-9]$"
+  - "^claude-sonnet-[5-9]-[5-9]$"
+  - "^claude-haiku-[5-9]-[5-9]$"
+
+
+
+xai:
+  - "^grok-(?:4\\.[6-9]|[5-9]\\.[0-9]+)$"
+
+
+# deepseek只有两个模型，这里的正则是为了兼容接口，
+# 防止 log无限报警
+deepseek:
+  - "^deepseek-flash$"
+  - "^deepseek-v[4-9](\\.[0-9])?-pro$"

@@ -1,0 +1,99 @@
+# ============================================================
+# OpenWebUI Remote Tools 白名单
+# ============================================================
+#
+# 说明：
+#   这里配置的是允许 OpenWebUI 穿透 Gateway 暴露给 Provider 的工具。
+#
+#   OpenWebUI 会在每次请求的 tools[] 中动态携带当前可用工具。
+#   Gateway 不维护这些工具的 JSON Schema，也不负责执行这些工具。
+#
+#   Gateway 只根据本白名单进行过滤：
+#
+#       OpenWebUI tools[]
+#               ↓
+#       openwebui_tools.allow
+#               ↓
+#       保留白名单内工具
+#               ↓
+#       与 Gateway 本地工具合并
+#               ↓
+#       Provider Adapter
+#
+#   白名单之外的 OpenWebUI Tool 一律丢弃。
+#
+#   注意：
+#   - 工具的 name / description / parameters / strict 等定义，
+#     直接使用 OpenWebUI 当前请求携带的原始定义。
+#   - Gateway 不修改 OpenWebUI Tool Schema。
+#   - Gateway 不执行这些工具。
+#   - Provider 返回这些工具的 function call 后，应穿透回 OpenWebUI，
+#     由 OpenWebUI Tool Runtime 执行。
+#   - OpenWebUI 升级后即使新增 Builtin Tool，只要没有加入此白名单，
+#     Gateway 就不会向 Provider 暴露。
+#
+#    YMAML_SCHEMA
+#    dict[dict[list[str]]]
+#
+#
+#     openwebui_tools:
+#        allow:
+#          - example_tool
+#
+# ============================================================
+
+openwebui_tools:
+  allow:
+
+    # --------------------------------------------------------
+    # 用户交互
+    # --------------------------------------------------------
+
+    # 向用户显示结构化问题。
+    # OpenWebUI 前端负责展示问题、选项以及自由输入框。
+    # 该工具需要 OpenWebUI Runtime 执行，Gateway 只负责穿透。
+    - ask_user
+
+
+    # --------------------------------------------------------
+    # 历史对话
+    # --------------------------------------------------------
+
+    # 搜索当前用户的历史聊天记录。
+    # 通常用于根据关键词寻找相关历史会话。
+    # 不包含当前聊天。
+    - search_chats
+
+    # 根据 chat_id 读取指定历史聊天的完整内容。
+    # 通常与 search_chats 配合使用：
+    #
+    #   search_chats
+    #        ↓
+    #     chat_id
+    #        ↓
+    #    view_chat
+    #
+    - view_chat
+
+
+    # --------------------------------------------------------
+    # 当前聊天附件
+    # --------------------------------------------------------
+
+    # 列出当前聊天中可访问的附件。
+    # 无需参数，可用于模型不知道具体 file_id 时发现附件。
+    - list_chat_files
+
+    # 对当前聊天附件进行语义查询。
+    # 可以指定 file_id 查询单个附件；
+    # 也可以由 OpenWebUI 在当前聊天附件范围内查询。
+    - query_chat_files
+
+    # 在当前聊天附件中进行文本/模式匹配搜索。
+    # 适合查找精确字符串、关键词或定位文件中的具体内容。
+    - grep_chat_files
+
+    # 根据 file_id 直接读取指定附件的内容。
+    # file_id 通常来自 <attached_files> 元数据，
+    # 或由 list_chat_files 等工具获得。
+    - view_file
