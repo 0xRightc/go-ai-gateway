@@ -100,7 +100,24 @@ func (s *Settings) loadModelsRole(path string) error {
 	if err := s.loadYAML(path, &s.FilterRoles); err != nil {
 		return err
 	}
+	if len(s.FilterRoles) == 0 {
+		return fmt.Errorf("filter models config为空")
+	}
+
+	for _, name := range provider.All() {
+		patterns, ok := s.FilterRoles[name]
+
+		if !ok {
+			return fmt.Errorf("provider %s 缺少模型白名单配置", name)
+		}
+
+		if len(patterns) == 0 {
+			return fmt.Errorf("provider %s 的模型白名单为空", name)
+		}
+	}
+
 	return nil
+
 }
 
 func (s *Settings) loadClientError(path string) error {

@@ -5,7 +5,7 @@ import (
 	"net/http"
 )
 
-func openaiModes(appCtx *appcontext.AppCtx) http.Handler {
+func openaiModels(appCtx *appcontext.AppCtx) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 
 	})

@@ -37,7 +37,7 @@ func verifyGatewayKey(next http.Handler, key string) http.Handler {
 func Register(appCtx *appcontext.AppCtx) http.Handler {
 	mux := http.NewServeMux()
 
-	mux.Handle("GET /openai/v1/models", openaiModes(appCtx))
+	mux.Handle("GET /openai/v1/models", openaiModels(appCtx))
 
 	return verifyGatewayKey(mux, appCtx.GateWayKey)
 }

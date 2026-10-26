@@ -11,6 +11,16 @@ const (
 	Xai      Name = "xai"
 )
 
+func All() []Name {
+	return []Name{
+		Openai,
+		Claude,
+		Gemini,
+		Deepseek,
+		Xai,
+	}
+}
+
 var BaseURLs = map[Name]string{
 	Openai:   "https://api.openai.com",
 	Gemini:   "https://generativelanguage.googleapis.com",

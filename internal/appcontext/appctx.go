@@ -5,15 +5,17 @@ import (
 	"go-ai-gateway/internal/apiclient"
 	"go-ai-gateway/internal/database"
 	"go-ai-gateway/internal/infra"
+	"go-ai-gateway/internal/models"
 	"go-ai-gateway/internal/provider"
 	"strings"
 )
 
 type AppCtx struct {
-	RootPath string
-	Settings *database.Settings
-	Client   *apiclient.APIClient
-	GateWayKey string
+	RootPath      string
+	Settings      *database.Settings
+	Client        *apiclient.APIClient
+	HandlerModels *models.HandlerModels
+	GateWayKey    string
 
 	LogClose func()
 }
@@ -46,8 +48,9 @@ func NewAppCtx() *AppCtx {
 	}
 	ctx.GateWayKey = strings.TrimSpace(providerKey[provider.Gateway])
 
-
 	ctx.Client = apiclient.NewAPIClient(settings.ClientERRCode, providerKey)
+
+	ctx.HandlerModels = models.NewHandlerModels(ctx.Client)
 
 	return ctx
 }

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"go-ai-gateway/internal/exceptions"
 	"go-ai-gateway/internal/provider"
-	"go-ai-gateway/schemas"
+	"go-ai-gateway/internal/schemas"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -133,7 +133,7 @@ func (c *APIClient) DoRun(reqDTO schemas.Request) (*http.Response, error) {
 			}
 		}
 
-		// resp 需要关系body.close， 若此处注释没删,那么就是没关
+		// TODO: 成功返回的 resp.Body 必须由调用方 Close，接入 ChatFlow 后检查。 若此处TODO没删,那么就是没关
 		resp, err := c.client.Do(currentReq)
 		if err != nil {
 			if ctxErr := currentReq.Context().Err(); ctxErr != nil {
