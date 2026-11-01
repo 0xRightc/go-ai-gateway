@@ -14,7 +14,7 @@ func routerMount(appCtx *appcontext.AppCtx) error {
 
 	server := &http.Server{
 		Handler:           handler,
-		Addr:              "127.0.0.1:3330",
+		Addr:              "0.0.0.0:3330",
 		ReadHeaderTimeout: 15 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
@@ -22,7 +22,7 @@ func routerMount(appCtx *appcontext.AppCtx) error {
 	slog.Info("HTTP server listening", "addr", server.Addr)
 	err := server.ListenAndServe()
 	if err != nil {
-		return fmt.Errorf("http server listen err: \n%w", err)
+		return fmt.Errorf("http server listen err: %w", err)
 	}
 
 	return nil
@@ -30,8 +30,15 @@ func routerMount(appCtx *appcontext.AppCtx) error {
 
 func main() {
 	appCtx := appcontext.NewAppCtx()
-	slog.Info("starting go-ai gateway")
-	defer appCtx.LogClose()
+	slog.Info("starting go-ai-gateway")
+
+	defer func() {
+		if err := appCtx.GormDB.CloseDB(); err != nil {
+			slog.Error("failed to close db connection", "err", err)
+		}
+
+		appCtx.LogClose()
+	}()
 
 	err := routerMount(appCtx)
 	if err != nil {

@@ -34,7 +34,7 @@ func SetupLogger(rootPath string) (func(), error) {
 	logClose := func() {
 		err := file.Close()
 		if err != nil {
-			slog.Error("logfile 关闭异常\n", "error", err)
+			_, _ = fmt.Fprintln(os.Stderr, "logfile 关闭异常:", err)
 		}
 	}
 

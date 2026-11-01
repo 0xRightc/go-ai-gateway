@@ -1,0 +1,39 @@
+package dbtables
+
+import (
+	"go-ai-gateway/internal/provider"
+)
+
+type TablesMetrics struct {
+	ID     uint
+	UserID string `gorm:"column:user_id;index"`
+	ChatID string `gorm:"column:chat_id;index"`
+
+	Model     string `gorm:"column:model"`
+	CreatedAt int64  `gorm:"column:created_at;autoCreateTime"`
+}
+
+type UserUsage struct {
+	TablesMetrics
+
+	InputTokens  int64 `gorm:"column:input_tokens"`
+	OutputTokens int64 `gorm:"column:output_tokens"`
+	TotalTokens  int64 `gorm:"column:total_tokens"`
+}
+
+func (*UserUsage) TableName() string {
+	return "user_usage"
+}
+
+type ChatRecord struct {
+	TablesMetrics
+
+	Provider    provider.Name `gorm:"column:provider"`
+	TotalTokens int64         `gorm:"column:total_tokens"`
+
+	Parameters map[string]any `gorm:"column:parameters;serializer:json"`
+}
+
+func (*ChatRecord) TableName() string {
+	return "chat_record"
+}

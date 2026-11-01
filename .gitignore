@@ -140,7 +140,7 @@ service-account.json
 *.sqlite3-shm
 *.sqlite3-wal
 
-# Local database dumps
+# Local configstore dumps
 *.sql.gz
 *.dump
 *.bak
@@ -245,3 +245,6 @@ $RECYCLE.BIN/
 # Local scratch files
 scratch/
 .local/
+
+z_mytest/
+data/

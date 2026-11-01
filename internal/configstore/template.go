@@ -1,4 +1,4 @@
-package database
+package configstore
 
 import "go-ai-gateway/internal/provider"
 

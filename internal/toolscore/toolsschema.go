@@ -1,0 +1,147 @@
+package toolscore
+
+import (
+	"fmt"
+	"reflect"
+	"strconv"
+	"strings"
+)
+
+type LocalTool interface {
+	MetaData() (map[string]any, error)
+	ToolName() string
+}
+
+type UsageTool struct {
+	StartTime string `json:"start_time" desc:"查询token消耗的起始时间，请结合问题进行分析，格式严格限制于：%Y-%m-%d %H:%M:%S" required:"true"`
+	EndTime   string `json:"end_time" desc:"查询token消耗的结束时间，请结合问题进行分析，格式严格限制于：%Y-%m-%d %H:%M:%S" required:"true"`
+}
+
+func (u UsageTool) MetaData() (map[string]any, error) {
+	parameters, err := reflexSchema(u)
+	if err != nil {
+		return nil, err
+	}
+
+	toolSchema := map[string]any{
+		"type":        "function",
+		"name":        u.ToolName(),
+		"description": "用于查询数据库中存储的tokens消耗记录，如有需求可以调用",
+		"parameters":  parameters,
+		"strict":      true,
+	}
+
+	return toolSchema, nil
+
+}
+
+func (u UsageTool) ToolName() string {
+	return "GetUsage"
+}
+
+func kindToJsonType(kind reflect.Kind) string {
+	switch kind {
+	case reflect.String:
+		return "string"
+
+	case reflect.Bool:
+		return "boolean"
+
+	case reflect.Int, reflect.Int8, reflect.Int16,
+		reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16,
+		reflect.Uint32, reflect.Uint64:
+
+		return "integer"
+
+	case reflect.Float32, reflect.Float64:
+		return "number"
+
+	case reflect.Slice:
+		return "array"
+
+	case reflect.Map, reflect.Struct:
+		return "object"
+
+	default:
+		return ""
+
+	}
+}
+
+func reflexSchema(toolStruct LocalTool) (map[string]any, error) {
+	schemaType := reflect.TypeOf(toolStruct)
+
+	if schemaType == nil {
+		return nil, fmt.Errorf("localTool 类型为 nil")
+	}
+
+	if schemaType.Kind() != reflect.Struct {
+		return nil, fmt.Errorf(
+			"reflexSchema 仅接收 struct，实际类型: %s",
+			schemaType,
+		)
+	}
+
+	properties := make(map[string]any)
+	required := make([]string, 0)
+
+	for field := range schemaType.Fields() {
+		name, ok := field.Tag.Lookup("json")
+		if !ok {
+			return nil, fmt.Errorf("%s.%s 缺少 json 标签", schemaType, field.Name)
+		}
+
+		if name == "-" {
+			continue
+		}
+
+		name, _, _ = strings.Cut(name, ",")
+		if name == "" {
+			return nil, fmt.Errorf("%s.%s JSON 字段名不能为空", schemaType, field.Name)
+		}
+
+		if _, exists := properties[name]; exists {
+			return nil, fmt.Errorf("%s 存在重复 JSON 字段名: %s", schemaType, name)
+		}
+
+		desc, ok := field.Tag.Lookup("desc")
+		if !ok {
+			return nil, fmt.Errorf("%s.%s 缺少 description 标签，localTool 注册失败", schemaType, name)
+		}
+
+		typeStr := kindToJsonType(field.Type.Kind())
+		if typeStr == "" {
+			return nil, fmt.Errorf("%s.%s 缺少 类型反射错误: %s", schemaType, name, field.Type.Kind())
+		}
+
+		properties[name] = map[string]any{
+			"type":        typeStr,
+			"description": desc,
+		}
+
+		isRequired, ok := field.Tag.Lookup("required")
+		if !ok {
+			continue
+		}
+		isBool, err := strconv.ParseBool(isRequired)
+		if err != nil {
+			return nil, fmt.Errorf("%s.%s Required 标签书写错误: %s", schemaType, name, isRequired)
+		}
+
+		if isBool {
+			required = append(required, name)
+		}
+
+	}
+
+	parameters := map[string]any{
+		"properties":           properties,
+		"required":             required,
+		"type":                 "object",
+		"additionalProperties": false,
+	}
+
+	return parameters, nil
+
+}
