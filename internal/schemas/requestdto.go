@@ -3,20 +3,36 @@ package schemas
 import (
 	"context"
 	"go-ai-gateway/internal/provider"
+	"net/http"
 )
 
 type WebUIHeaders struct {
-	Username  string `json:"x-openwebui-user-name"`
-	UserID    string `json:"x-openwebui-user-id"`
-	UserEmail string `json:"x-openwebui-user-email"`
+	Username  string // X-OpenWebUI-User-Name
+	UserID    string // X-OpenWebUI-User-Id
+	UserEmail string // X-OpenWebUI-User-Email
 
-	UserRole string `json:"x-openwebui-user-role"`
-	CharID   string `json:"x-openwebui-chat-id"`
+	UserRole string // X-OpenWebUI-User-Role
+	ChatID   string // X-OpenWebUI-Chat-Id
 
-	IsTask string `json:"x-openwebui-task"`
+	IsTask string // X-OpenWebUI-Task
 
-	MessageID string `json:"x-openwebui-message-id"`
-	ParentID  string `json:"x-openwebui-parent-message-id"`
+	MessageID string // X-OpenWebUI-Message-Id
+	ParentID  string // X-OpenWebUI-Parent-Message-Id
+}
+
+func BuildWebUICtx(r *http.Request) WebUIHeaders {
+	schema := WebUIHeaders{
+		Username:  r.Header.Get("X-OpenWebui-User-Name"),
+		UserID:    r.Header.Get("X-OpenWebui-User-Id"),
+		UserEmail: r.Header.Get("X-OpenWebui-User-Email"),
+		UserRole:  r.Header.Get("X-OpenWebui-User-Role"),
+		ChatID:    r.Header.Get("X-OpenWebui-Char-Id"),
+		IsTask:    r.Header.Get("X-OpenWebui-Task"),
+		MessageID: r.Header.Get("X-OpenWebui-Message-Id"),
+		ParentID:  r.Header.Get("X-OpenWebUI-Parent-Message-Id"),
+	}
+
+	return schema
 }
 
 type Request struct {

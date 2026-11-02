@@ -1,26 +1,172 @@
 package buildbody
 
 import (
+	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"go-ai-gateway/internal/appcontext"
+	"go-ai-gateway/internal/database"
 	"go-ai-gateway/internal/infra"
+	"go-ai-gateway/internal/provider"
 	"go-ai-gateway/internal/schemas"
 	"io"
 	"log/slog"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
 )
 
-func BuildOpenaiBody(appCtx *appcontext.AppCtx, body io.ReadCloser) (schemas.OpenAIRespDTO, error) {
+func verifyInput(input []map[string]any) error {
+	inputLen := len(input)
+	if inputLen == 0 {
+		return fmt.Errorf("input is empty, 非法请求")
+	}
+
+	if role := input[inputLen-1]["role"]; role != "user" {
+		return fmt.Errorf("current input role is not user")
+	}
+
+	return nil
+}
+
+const respTTL = 28 * 24 * time.Hour
+
+func GetLastRespID(
+	input []map[string]any,
+	name provider.Name,
+	db *database.DBStore,
+	ctx context.Context,
+	webuiCtx schemas.WebUIHeaders) ([]map[string]any, string, error) {
+
+	if len(input) < 3 {
+		return input, "", nil
+	}
+
+	result, err := db.GetLatestChatRecord(webuiCtx, ctx)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return input, "", nil
+		}
+
+		slog.Error("GetLatestChatRecord 查询数据库出现错误", "err", err)
+		return input, "", err
+	}
+
+	if result.Provider != name {
+		return input, "", nil
+	}
+
+	if time.Now().Unix()-result.CreatedAt >= int64(respTTL.Seconds()) {
+		slog.Info("OpenAi resp_id过期,重建执行")
+		return input, "", nil
+	}
+
+	if result.Parameters == nil {
+		return input, "", nil
+	}
+
+	respID, ok := result.Parameters["resp_id"]
+	if !ok {
+		slog.Error("OpenAi 数据库出现空值存储respID")
+		return input, "", nil
+	}
+
+	respIDStr, ok := respID.(string)
+	if !ok || respIDStr == "" || !strings.HasPrefix(respIDStr, "resp_") {
+		slog.Error("OpenAi Parameters数据库字段非法存储, resp_id", "resp_id", respID)
+		return input, "", nil
+	}
+
+	newInput := input[len(input)-1:]
+	return newInput, respIDStr, nil
+
+}
+
+func BuildOpenaiBody(
+	appCtx *appcontext.AppCtx,
+	body io.ReadCloser,
+	webuiCtx schemas.WebUIHeaders,
+	ctx context.Context) (schemas.Request, error) {
+
 	newDto := schemas.NewOpenAIReqDTO()
 
 	err := json.UnmarshalRead(body, newDto)
 	if err != nil {
-		slog.Error("Build OpenaiBody Unmarshal err:", err)
-		return schemas.OpenAIRespDTO{}, fmt.Errorf("request body 读取失败: \n%w", err)
+		slog.Error("Build OpenaiBody Unmarshal failed", "error", err)
+		return schemas.Request{}, fmt.Errorf("request body 读取失败: %w", err)
+	}
+	if newDto.Model == "" {
+		return schemas.Request{}, fmt.Errorf("model is empty, model非法输入")
+	}
+
+	if err = infra.VerifyIllegalModel(newDto.Model, provider.Openai, appCtx.Settings.FilterRoles); err != nil {
+		return schemas.Request{}, err
 	}
 
 	newDto.Tools = infra.RemoteFilter(appCtx.Settings.RemoteTools, newDto.Tools)
 
-	return schemas.OpenAIRespDTO{}, nil
+	requestDto := schemas.Request{
+		Method:       http.MethodPost,
+		Path:         "/v1/responses",
+		Provider:     provider.Openai,
+		ReqCtx:       ctx,
+		WebUIHeaders: webuiCtx,
+	}
+
+	newDto.RespID = nil
+
+	/*	Utility Task 为一次性独立请求，不继承主会话 Response State。
+		OpenAI 不接受 context_management=[]；compact_threshold=None 实测可正常请求，
+		但官方未定义 None 的具体语义。此类短请求即使采用默认 Compaction 阈值，
+		也不会影响 Gateway 的主 Conversation State。*/
+	if webuiCtx.IsTask != "" {
+		newDto.Stream = false
+	} else {
+		if err = verifyInput(newDto.Input); err != nil {
+			return schemas.Request{}, err
+		}
+
+		newInput, respID, err := GetLastRespID(
+			newDto.Input,
+			provider.Openai,
+			appCtx.GormDB,
+			ctx,
+			webuiCtx,
+		)
+		if err != nil {
+			return schemas.Request{}, err
+		}
+
+		newDto.Input = newInput
+		if respID != "" {
+			newDto.RespID = new(respID)
+		}
+
+		// 仅对正常聊天中的 OpenWebUI 远程 Tool 强制流式
+		if len(newDto.Tools) > 0 {
+			newDto.Stream = true
+		}
+	}
+
+	requestDto.Stream = newDto.Stream
+
+	localTool, err := appCtx.ToolCore.GetLocalTool(provider.Openai)
+	if err != nil {
+		return schemas.Request{}, err
+	}
+
+	newDto.Tools = slices.Concat(newDto.Tools, localTool)
+
+	bodyBytes, err := json.Marshal(newDto)
+	if err != nil {
+		return schemas.Request{}, err
+	}
+
+	requestDto.Body = bodyBytes
+	return requestDto, nil
 
 }

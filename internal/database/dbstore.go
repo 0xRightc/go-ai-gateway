@@ -1,8 +1,10 @@
 package database
 
 import (
+	"context"
 	"fmt"
 	"go-ai-gateway/internal/database/dbtables"
+	"go-ai-gateway/internal/schemas"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -77,6 +79,13 @@ func (d *DBStore) openDB() (*gorm.DB, error) {
 
 	return gormDB, nil
 
+}
+
+func (d *DBStore) GetLatestChatRecord(headers schemas.WebUIHeaders, ctx context.Context) (dbtables.ChatRecord, error) {
+	return gorm.G[dbtables.ChatRecord](d.GormDB).
+		Where("user_id = ? AND chat_id = ?", headers.UserID, headers.ChatID).
+		Order("created_at desc, id desc").
+		First(ctx)
 }
 
 func (d *DBStore) CloseDB() error {

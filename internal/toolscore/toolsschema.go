@@ -35,6 +35,27 @@ func (u UsageTool) MetaData() (map[string]any, error) {
 
 }
 
+type GetTime struct{}
+
+func (g GetTime) MetaData() (map[string]any, error) {
+	parameters, err := reflexSchema(g)
+	if err != nil {
+		return nil, err
+	}
+
+	return map[string]any{
+		"type":        "function",
+		"name":        g.ToolName(),
+		"description": "查询当前时间,若有需求可以调用",
+		"parameters":  parameters,
+		"strict":      true,
+	}, nil
+}
+
+func (g GetTime) ToolName() string {
+	return "GetTime"
+}
+
 func (u UsageTool) ToolName() string {
 	return "GetUsage"
 }
