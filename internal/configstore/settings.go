@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"go-ai-gateway/internal/provider"
-	"maps"
 	"os"
 	"path/filepath"
 
@@ -121,11 +120,31 @@ func (s *Settings) loadModelsRole(path string) error {
 }
 
 func (s *Settings) loadClientError(path string) error {
+	// 合并内部默认错误码与 YAML 配置。
+	// 内部默认值始终保留，YAML 仅补充额外错误码。
+	// 使用 seen 对每个 Provider 独立去重，避免重复错误码。
 	if err := s.loadYAML(path, &s.ClientERRCode); err != nil {
 		return err
 	}
 
-	maps.Copy(s.ClientERRCode, DefaultProviderErrors)
+	for name, defaults := range DefaultProviderErrors {
+		seen := make(map[string]struct{})
+		result := make([]string, 0)
+
+		for _, code := range defaults {
+			seen[code] = struct{}{}
+			result = append(result, code)
+		}
+
+		for _, code := range s.ClientERRCode[name] {
+			if _, ok := seen[code]; !ok {
+				seen[code] = struct{}{}
+				result = append(result, code)
+			}
+		}
+
+		s.ClientERRCode[name] = result
+	}
 
 	return nil
 }

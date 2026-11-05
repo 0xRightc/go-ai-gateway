@@ -26,7 +26,7 @@ func BuildWebUICtx(r *http.Request) WebUIHeaders {
 		UserID:    r.Header.Get("X-OpenWebui-User-Id"),
 		UserEmail: r.Header.Get("X-OpenWebui-User-Email"),
 		UserRole:  r.Header.Get("X-OpenWebui-User-Role"),
-		ChatID:    r.Header.Get("X-OpenWebui-Char-Id"),
+		ChatID:    r.Header.Get("X-OpenWebui-Chat-Id"),
 		IsTask:    r.Header.Get("X-OpenWebui-Task"),
 		MessageID: r.Header.Get("X-OpenWebui-Message-Id"),
 		ParentID:  r.Header.Get("X-OpenWebUI-Parent-Message-Id"),
@@ -43,6 +43,7 @@ type Request struct {
 
 	ReqCtx       context.Context
 	WebUIHeaders WebUIHeaders
+	IsTask       bool
 
 	Body []byte
 }

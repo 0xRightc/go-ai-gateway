@@ -2,21 +2,44 @@ package routers
 
 import (
 	"go-ai-gateway/internal/appcontext"
+	"go-ai-gateway/internal/exceptions"
+	"go-ai-gateway/internal/provider"
 	"go-ai-gateway/internal/routers/buildbody"
 	"go-ai-gateway/internal/schemas"
+	"go-ai-gateway/internal/services/chatflow"
+	"log/slog"
 	"net/http"
 )
 
 func OpenaiChat(appCtx *appcontext.AppCtx) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		webuiCtx := schemas.BuildWebUICtx(r)
 		defer func() {
 			_ = r.Body.Close()
 		}()
 
+		webuiCtx := schemas.BuildWebUICtx(r)
+
 		dto, err := buildbody.BuildOpenaiBody(appCtx, r.Body, webuiCtx, r.Context())
-		_ = dto
-		_ = err
+		if err != nil {
+			(&exceptions.GatewayError{
+				Message:    err.Error(),
+				Code:       "gateway_buildbody_error",
+				HTTPStatus: http.StatusBadRequest,
+			}).WriteError(w)
+			return
+		}
+
+		chatFlow, err := chatflow.NewChatFlow(appCtx, r.Context(), dto)
+		if err != nil {
+			slog.Error(err.Error(), "provider", provider.Openai)
+			(&exceptions.GatewayError{
+				Message:    err.Error(),
+				Code:       "gateway_chatFlow_error",
+				HTTPStatus: http.StatusBadRequest,
+			}).WriteError(w)
+			return
+		}
+		_ = chatFlow
 
 	})
 }

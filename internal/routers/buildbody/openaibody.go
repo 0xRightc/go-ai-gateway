@@ -26,8 +26,11 @@ func verifyInput(input []map[string]any) error {
 		return fmt.Errorf("input is empty, 非法请求")
 	}
 
-	if role := input[inputLen-1]["role"]; role != "user" {
-		return fmt.Errorf("current input role is not user")
+	last := input[inputLen-1]
+
+	if last["role"] != "user" &&
+		last["type"] != "function_call_output" {
+		return fmt.Errorf("unsupported input ending")
 	}
 
 	return nil
@@ -41,10 +44,6 @@ func GetLastRespID(
 	db *database.DBStore,
 	ctx context.Context,
 	webuiCtx schemas.WebUIHeaders) ([]map[string]any, string, error) {
-
-	if len(input) < 3 {
-		return input, "", nil
-	}
 
 	result, err := db.GetLatestChatRecord(webuiCtx, ctx)
 	if err != nil {
@@ -81,7 +80,7 @@ func GetLastRespID(
 		return input, "", nil
 	}
 
-	newInput := input[len(input)-1:]
+	newInput := infra.ExtractIncrementalInput(input)
 	return newInput, respIDStr, nil
 
 }
@@ -125,6 +124,7 @@ func BuildOpenaiBody(
 		也不会影响 Gateway 的主 Conversation State。*/
 	if webuiCtx.IsTask != "" {
 		newDto.Stream = false
+		requestDto.IsTask = true
 	} else {
 		if err = verifyInput(newDto.Input); err != nil {
 			return schemas.Request{}, err
@@ -150,16 +150,16 @@ func BuildOpenaiBody(
 		if len(newDto.Tools) > 0 {
 			newDto.Stream = true
 		}
+
+		localTool, err := appCtx.ToolCore.GetLocalTool(provider.Openai)
+		if err != nil {
+			return schemas.Request{}, err
+		}
+
+		newDto.Tools = slices.Concat(newDto.Tools, localTool)
 	}
 
 	requestDto.Stream = newDto.Stream
-
-	localTool, err := appCtx.ToolCore.GetLocalTool(provider.Openai)
-	if err != nil {
-		return schemas.Request{}, err
-	}
-
-	newDto.Tools = slices.Concat(newDto.Tools, localTool)
 
 	bodyBytes, err := json.Marshal(newDto)
 	if err != nil {
