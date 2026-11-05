@@ -10,6 +10,7 @@ import (
 	"go-ai-gateway/internal/services/providerRunner"
 	"io"
 	"iter"
+	"log/slog"
 )
 
 type FlowResponse struct {
@@ -44,7 +45,7 @@ func NewChatFlow(appCtx *appcontext.AppCtx, ctx context.Context, dto schemas.Req
 	return cf, nil
 }
 
-func (cf *ChatFlow) chatFlowStep() iter.Seq2[[]byte, error] {
+func (cf *ChatFlow) chatFlowStep(resp iter.Seq2[[]byte, error]) iter.Seq2[[]byte, error] {
 	return func(yield func([]byte, error) bool) {
 
 	}
@@ -55,55 +56,62 @@ func (cf *ChatFlow) Run() (FlowResponse, error) {
 		ContentType: "application/json",
 	}
 
-	if cf.dto.WebUIHeaders.IsTask != "" {
-		if cf.dto.Stream {
-			return FlowResponse{}, fmt.Errorf("utility Task任务流式穿透,网关业务逻辑代码错误")
-		}
+	resp := cf.runner(cf.appCtx, cf.dto)
 
+	if cf.dto.IsTask && cf.dto.Stream {
+		slog.Error("utility Task任务流式穿透,网关业务逻辑代码错误", "provider", cf.dto.Provider)
+		return FlowResponse{}, fmt.Errorf("utility Task任务流式穿透,网关业务逻辑代码错误")
+	}
+
+	if !cf.dto.IsTask {
+		resp = cf.chatFlowStep(resp)
+	}
+
+	if !cf.dto.Stream {
 		count := 0
-
-		for dataByte, err := range cf.runner(cf.appCtx, cf.dto) {
+		var nonSteamData []byte
+		for nonSteam, err := range resp {
 			if err != nil {
 				return FlowResponse{}, err
 			}
 
 			count++
 			if count > 1 {
+				slog.Error("非流式 Runner 返回了多个响应", "provider", cf.dto.Provider)
 				return FlowResponse{}, fmt.Errorf("非流式 Runner 返回了多个响应")
 			}
 
-			resultResp.Body = io.NopCloser(bytes.NewReader(dataByte))
+			nonSteamData = nonSteam
 		}
 
 		if count == 0 {
+			slog.Error("非流式 Runner 未返回响应", "provider", cf.dto.Provider)
 			return FlowResponse{}, fmt.Errorf("非流式 Runner 未返回响应")
 		}
 
+		resultResp.Body = io.NopCloser(bytes.NewReader(nonSteamData))
 		return resultResp, nil
 	}
 
-	if cf.dto.Stream {
-		resultResp.ContentType = "text/event-stream"
-	}
-
 	reader, writer := io.Pipe()
+	resultResp.ContentType = "text/event-stream"
+
 	go func() {
 		defer func() {
 			_ = writer.Close()
 		}()
-
-		for data, err := range cf.chatFlowStep() {
+		for streamLine, err := range resp {
 			if err != nil {
 				_ = writer.CloseWithError(err)
 				return
 			}
 
-			if _, err := writer.Write(data); err != nil {
+			if _, err := writer.Write(streamLine); err != nil {
+				_ = writer.CloseWithError(err)
 				return
 			}
 
 		}
-
 	}()
 
 	resultResp.Body = reader
