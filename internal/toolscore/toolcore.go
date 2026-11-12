@@ -7,17 +7,16 @@ import (
 )
 
 type ToolsCore struct {
-	localFunc   map[provider.Name][]map[string]any
-	funcMapping map[string]LocalTool
+	localFunc     map[provider.Name][]map[string]any
+	funcMapping   map[string]LocalTool
+	localFuncList map[provider.Name][]string
 }
 
 func NewToolsCore() (*ToolsCore, error) {
 	t := &ToolsCore{
-		funcMapping: make(map[string]LocalTool),
-		localFunc: map[provider.Name][]map[string]any{
-			provider.Openai: {},
-			provider.Gemini: {},
-		},
+		funcMapping:   make(map[string]LocalTool),
+		localFunc:     make(map[provider.Name][]map[string]any),
+		localFuncList: make(map[provider.Name][]string),
 	}
 
 	if err := t.registerLocalFunc(); err != nil {
@@ -43,6 +42,15 @@ func (t *ToolsCore) GetLocalTool(name provider.Name) ([]map[string]any, error) {
 	}
 
 	if tools == nil {
+		return nil, fmt.Errorf("tools not found for %s", name)
+	}
+
+	return tools, nil
+}
+
+func (t *ToolsCore) GetLocalToolList(name provider.Name) ([]string, error) {
+	tools, ok := t.localFuncList[name]
+	if !ok {
 		return nil, fmt.Errorf("tools not found for %s", name)
 	}
 
@@ -76,6 +84,7 @@ func (t *ToolsCore) registerLocalFunc() error {
 			t.localFunc[provider.Openai],
 			schema,
 		)
+		t.localFuncList[provider.Openai] = append(t.localFuncList[provider.Openai], name)
 
 		geminiSchema := maps.Clone(schema)
 		delete(geminiSchema, "strict")
@@ -84,6 +93,7 @@ func (t *ToolsCore) registerLocalFunc() error {
 			t.localFunc[provider.Gemini],
 			geminiSchema,
 		)
+		t.localFuncList[provider.Gemini] = append(t.localFuncList[provider.Gemini], name)
 	}
 
 	return nil

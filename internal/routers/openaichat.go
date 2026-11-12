@@ -31,7 +31,10 @@ func OpenaiChat(appCtx *appcontext.AppCtx) http.Handler {
 
 		chatFlow, err := chatflow.NewChatFlow(appCtx, r.Context(), dto)
 		if err != nil {
-			slog.Error(err.Error(), "provider", provider.Openai)
+			slog.Error("ChatFlow 初始化失败",
+				"error", err,
+				"provider", provider.Openai,
+			)
 			(&exceptions.GatewayError{
 				Message:    err.Error(),
 				Code:       "gateway_chatFlow_error",

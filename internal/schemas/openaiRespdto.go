@@ -32,13 +32,13 @@ type OpenAIRespDTO struct {
 	Tools        []map[string]any `json:"tools"`
 	Input        []map[string]any `json:"input"`
 
-	RespID *string `json:"previous_response_id,omitempty"`
+	RespID *string `json:"previous_response_id,omitzero"`
 	Store  bool    `json:"store"`
 
 	ToolChoice string `json:"tool_choice"`
 
 	// 暂不主动设置，nil 时不发送该字段，使用 OpenAI 默认的并行工具调用行为。
-	ParallelToolCalls *bool `json:"parallel_tool_calls,omitempty"`
+	ParallelToolCalls *bool `json:"parallel_tool_calls,omitzero"`
 
 	/*	Deprecated by OpenAI, retained as overflow fallback
 		Remove when the API stops accepting it.
