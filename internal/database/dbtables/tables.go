@@ -49,3 +49,8 @@ type ChatRecord struct {
 func (*ChatRecord) TableName() string {
 	return "chat_record"
 }
+
+type PersistData struct {
+	Usage  *UserUsage
+	Record *ChatRecord
+}

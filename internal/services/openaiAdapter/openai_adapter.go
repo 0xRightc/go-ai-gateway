@@ -2,9 +2,11 @@ package openaiAdapter
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json/v2"
 	"fmt"
 	"go-ai-gateway/internal/appcontext"
+	"go-ai-gateway/internal/database/dbtables"
 	"go-ai-gateway/internal/provider"
 	"go-ai-gateway/internal/schemas"
 	"slices"
@@ -14,9 +16,10 @@ type OpenAIAdapter struct {
 	dto           schemas.Request
 	appCtx        *appcontext.AppCtx
 	LocalFuncList []string
-	ToolState     schemas.ToolCallState
-	CompletedDto  OpenaiCompleted
-	HoldData      schemas.HoldStatus
+
+	ToolState    schemas.ToolCallState
+	CompletedDto OpenaiCompleted
+	HoldData     schemas.HoldStatus
 }
 
 func NewAdapter(dto schemas.Request, appCtx *appcontext.AppCtx) (*OpenAIAdapter, error) {
@@ -59,6 +62,10 @@ func (adapter *OpenAIAdapter) parseSSEAdded(line []byte) (bool, error) {
 
 	if addedDto.Item.Type != "function_call" {
 		return false, nil
+	}
+
+	if adapter.ToolState.MessageID == "" {
+		adapter.ToolState.MessageID = adapter.dto.WebUIHeaders.MessageID
 	}
 
 	if !slices.Contains(adapter.LocalFuncList, addedDto.Item.Name) {
@@ -160,16 +167,58 @@ func (adapter *OpenAIAdapter) parseItemDone(line []byte) (bool, error) {
 	return true, nil
 }
 
-func (adapter *OpenAIAdapter) parseCompleted(line []byte) (bool, error) {
-	baseCompleted, err := parseSSEEvent[OpenaiCompleted](line)
-	if err != nil {
-		return false, err
+func (adapter *OpenAIAdapter) GetHoldStatus() schemas.HoldStatus {
+	return adapter.HoldData
+}
+
+func (adapter *OpenAIAdapter) GetNextFuncReq() {}
+
+func (adapter *OpenAIAdapter) GetPersistData() dbtables.PersistData {
+
+	webuiHeader := adapter.dto.WebUIHeaders
+	response := adapter.CompletedDto.Response
+
+	persistData := dbtables.PersistData{
+		Usage: &dbtables.UserUsage{
+			UserID:       webuiHeader.UserID,
+			ChatID:       webuiHeader.ChatID,
+			Model:        cmp.Or(response.Model, "unknown"),
+			InputTokens:  response.Usage.InputTokens,
+			OutputTokens: response.Usage.OutputTokens,
+			TotalTokens:  response.Usage.TotalTokens,
+		},
 	}
 
+	if response.RespID != "" {
+		persistData.Record = &dbtables.ChatRecord{
+			ChatID:      webuiHeader.ChatID,
+			UserID:      webuiHeader.UserID,
+			Provider:    provider.Openai,
+			Model:       cmp.Or(response.Model, "unknown"),
+			TotalTokens: response.Usage.TotalTokens,
+			Parameters: map[string]any{
+				"resp_id": response.RespID,
+			},
+		}
+	}
+
+	return persistData
+
+}
+
+func (adapter *OpenAIAdapter) parseCompleted(line []byte) error {
+	baseCompleted, err := parseSSEEvent[OpenaiCompleted](line)
+	if err != nil {
+		return err
+	}
+
+	// 在当前设计中,并不二次使用output,所以无需clone,若后续设计进行复用,需要考虑引用问题
 	adapter.CompletedDto = baseCompleted
 
 	localAmount := len(adapter.ToolState.Local)
-	if localAmount > 0 {
+	remoteAmount := len(adapter.ToolState.Remote)
+
+	if localAmount > 0 && remoteAmount > 0 {
 		baseCompleted.Response.Output = slices.DeleteFunc(baseCompleted.Response.Output, func(item OpenaiOutputItem) bool {
 			if item.Type != "function_call" {
 				return false
@@ -180,40 +229,45 @@ func (adapter *OpenAIAdapter) parseCompleted(line []byte) (bool, error) {
 		})
 		BytesData, err := json.Marshal(baseCompleted)
 		if err != nil {
-			return false, err
+			return err
 		}
 		newData := append([]byte("data:"), BytesData...)
 		newData = append(newData, '\n', '\n')
 		line = newData
 	}
 
-	switch remoteAmount := len(adapter.ToolState.Remote); {
+	switch {
 	case localAmount == 0:
+		line = append(line, '\n')
 		adapter.HoldData = schemas.HoldStatus{
 			Mode:          schemas.HoldNone,
 			CompletedData: line,
 		}
 
-		return false, nil
+		return nil
 
 	case remoteAmount == 0:
 		adapter.HoldData = schemas.HoldStatus{
 			Mode: schemas.HoldDrop,
 		}
 
-		return true, nil
+		return nil
 
 	default:
 		adapter.HoldData = schemas.HoldStatus{
 			Mode:          schemas.HoldCache,
 			CompletedData: line,
 		}
-		return true, nil
+		return nil
 	}
 
 }
 
 func (adapter *OpenAIAdapter) InterceptEvent(line []byte) (bool, error) {
+	if adapter.HoldData.Mode != schemas.HoldPending {
+		return true, nil
+	}
+
 	if !bytes.HasPrefix(line, []byte("data:")) {
 		return false, nil
 	}
@@ -283,12 +337,9 @@ func (adapter *OpenAIAdapter) InterceptEvent(line []byte) (bool, error) {
 		return true, nil
 
 	case "response.completed":
-		ok, err := adapter.parseCompleted(line)
+		err := adapter.parseCompleted(line)
 		if err != nil {
 			return false, err
-		}
-		if !ok {
-			return false, nil
 		}
 		return true, nil
 
@@ -300,5 +351,7 @@ func (adapter *OpenAIAdapter) InterceptEvent(line []byte) (bool, error) {
 }
 
 func (adapter *OpenAIAdapter) ReState() {
-
+	adapter.HoldData = schemas.HoldStatus{}
+	adapter.CompletedDto = OpenaiCompleted{}
+	adapter.ToolState = schemas.ToolCallState{}
 }

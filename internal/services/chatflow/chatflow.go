@@ -21,7 +21,9 @@ const (
 	initStep chatFlowStep = iota
 	streamStep
 	nonStreamStep
-
+	PersistDataStep
+	beginLocalFuncStep
+	pushCompletedStep
 	finishStep
 )
 
@@ -100,14 +102,25 @@ func (cf *ChatFlow) chatFlowStep(resp iter.Seq2[[]byte, error]) iter.Seq2[[]byte
 
 			case streamStep:
 				line, err, ok := next()
-				if !ok {
-					cf.flowStep = finishStep
-					continue
-				}
-
 				if err != nil {
 					yield(nil, err)
 					return
+				}
+
+				if !ok {
+					holdStatus := cf.adapter.GetHoldStatus()
+					switch holdStatus.Mode {
+					case schemas.HoldPending:
+						err := fmt.Errorf("%s:SSE流式响应结束,预期生成HoldStatus,实际为空", cf.dto.Provider)
+						slog.Error(err.Error())
+						yield(nil, err)
+						return
+
+					default:
+						cf.flowStep = PersistDataStep
+						continue
+
+					}
 				}
 
 				isSwallow, err := cf.adapter.InterceptEvent(line)
@@ -120,14 +133,37 @@ func (cf *ChatFlow) chatFlowStep(resp iter.Seq2[[]byte, error]) iter.Seq2[[]byte
 					continue
 				}
 
-				if !yield(line, nil) {
+			case nonStreamStep:
+			//  非流式非核心接口,仅保留基本文本响应,不承载复杂任务和tool执行响应,用于常规开发调试和基础响应
+
+			case beginLocalFuncStep:
+
+			case PersistDataStep:
+				cf.SavePersistData()
+
+				switch mode := cf.adapter.GetHoldStatus().Mode; mode {
+				case schemas.HoldPending:
+					yield(nil, fmt.Errorf("provider:%s unexpected pending hold", cf.dto.Provider))
 					return
+
+				case schemas.HoldNone:
+					cf.flowStep = pushCompletedStep
+
+				case schemas.HoldDrop:
+					cf.flowStep = beginLocalFuncStep
+
+				case schemas.HoldCache:
+					cf.flowStep = beginLocalFuncStep
 				}
 
-			case nonStreamStep:
+			case pushCompletedStep:
+				completedDto := cf.adapter.GetHoldStatus()
+				yield(completedDto.CompletedData, nil)
+				cf.flowStep = finishStep
 
 			case finishStep:
 				cf.stepDone = true
+				cf.adapter.ReState()
 			}
 		}
 	}
@@ -151,8 +187,8 @@ func (cf *ChatFlow) Run() (FlowResponse, error) {
 
 	if !cf.dto.Stream {
 		count := 0
-		var nonSteamData []byte
-		for nonSteam, err := range resp {
+		var nonStreamData []byte
+		for nonStream, err := range resp {
 			if err != nil {
 				return FlowResponse{}, err
 			}
@@ -163,7 +199,7 @@ func (cf *ChatFlow) Run() (FlowResponse, error) {
 				return FlowResponse{}, fmt.Errorf("非流式 Runner 返回了多个响应")
 			}
 
-			nonSteamData = nonSteam
+			nonStreamData = nonStream
 		}
 
 		if count == 0 {
@@ -171,7 +207,7 @@ func (cf *ChatFlow) Run() (FlowResponse, error) {
 			return FlowResponse{}, fmt.Errorf("非流式 Runner 未返回响应")
 		}
 
-		resultResp.Body = io.NopCloser(bytes.NewReader(nonSteamData))
+		resultResp.Body = io.NopCloser(bytes.NewReader(nonStreamData))
 		return resultResp, nil
 	}
 

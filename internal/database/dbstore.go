@@ -88,6 +88,10 @@ func (d *DBStore) GetLatestChatRecord(headers schemas.WebUIHeaders, ctx context.
 		First(ctx)
 }
 
+func (d *DBStore) SavePersistData[T any](ctx context.Context, persistDto *T) error {
+	return gorm.G[T](d.GormDB).Create(ctx, persistDto)
+}
+
 func (d *DBStore) CloseDB() error {
 	sqlDB, err := d.GormDB.DB()
 	if err != nil {

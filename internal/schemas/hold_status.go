@@ -3,7 +3,8 @@ package schemas
 type HoldMode uint8
 
 const (
-	HoldNone HoldMode = iota
+	HoldPending HoldMode = iota
+	HoldNone
 	HoldDrop
 	HoldCache
 )
