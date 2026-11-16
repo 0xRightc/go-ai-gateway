@@ -1,23 +1,47 @@
 package toolscore
 
 import (
+	"cmp"
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"fmt"
+	"go-ai-gateway/internal/database"
 	"go-ai-gateway/internal/provider"
+	"go-ai-gateway/internal/schemas"
 	"maps"
+	"reflect"
+	"time"
 )
+
+type ToolDeps struct {
+	DB      *database.DBStore
+	Context context.Context
+	Headers schemas.WebUIHeaders
+	Loc     *time.Location
+}
 
 type ToolsCore struct {
 	localFunc     map[provider.Name][]map[string]any
 	funcMapping   map[string]LocalTool
 	localFuncList map[provider.Name][]string
+	DB            *database.DBStore
+	Loc           *time.Location
 }
 
-func NewToolsCore() (*ToolsCore, error) {
+func NewToolsCore(db *database.DBStore) (*ToolsCore, error) {
 	t := &ToolsCore{
 		funcMapping:   make(map[string]LocalTool),
 		localFunc:     make(map[provider.Name][]map[string]any),
 		localFuncList: make(map[provider.Name][]string),
+		DB:            db,
 	}
+
+	loc, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		return nil, err
+	}
+	t.Loc = loc
 
 	if err := t.registerLocalFunc(); err != nil {
 		return nil, err
@@ -97,4 +121,104 @@ func (t *ToolsCore) registerLocalFunc() error {
 	}
 
 	return nil
+}
+
+func buildErrorText(toolName string, errCode int, rootCase string) jsontext.Value {
+	var errText string
+
+	switch errCode {
+	case 0:
+		errText = fmt.Sprintf(
+			` <tool_error_notice>
+        [Error Type] Tool Not Found
+        [Tool Name] %s
+
+        [Details]
+        The requested tool is not registered in the local tool registry and could not be executed.
+
+        [Guidance]
+        - Do not repeat the same tool call with the same unavailable name.
+        - If an equivalent tool is available, use its registered name and expected arguments.
+        - Otherwise, continue without this tool and inform the user if the missing capability prevents completing the request.
+        - Do not claim that the tool was executed successfully.
+        </tool_error_notice>`, toolName)
+	case 1:
+		errText = fmt.Sprintf(
+			`                <tool_error_notice>
+        [Error Type] Internal Tool Execution Error
+        [Tool Name] %s
+
+        [Details]
+        The tool was found, but its execution failed due to an internal error.
+        Reported cause: %s
+
+        [Guidance]
+        - This failure occurred during local tool execution. It does not necessarily indicate an invalid tool name or incorrect arguments.
+        - Do not assume the requested operation completed successfully.
+        - Avoid immediately repeating the same call without evidence that retrying would help.
+        - Continue with other independent operations when safe and appropriate.
+        - If this failure prevents completing the user's request, explain the limitation clearly without inventing results.
+        </tool_error_notice>`, toolName, cmp.Or(rootCase, "unknown"))
+
+	default:
+		errText = fmt.Sprintf(
+			"Unknown local tool error (code: %d, tool: %s)",
+			errCode,
+			toolName,
+		)
+
+	}
+
+	errValue, _ := json.Marshal(
+		struct {
+			Error    bool   `json:"error"`
+			ToolName string `json:"tool_name"`
+			Text     string `json:"text"`
+		}{
+			Error:    true,
+			ToolName: toolName,
+			Text:     errText,
+		},
+	)
+
+	return errValue
+}
+
+func (t *ToolsCore) ExecuteFunc(state *schemas.ToolCallState, ctx context.Context, webuiHeader schemas.WebUIHeaders) {
+	deps := &ToolDeps{
+		DB:      t.DB,
+		Context: ctx,
+		Headers: webuiHeader,
+		Loc:     t.Loc,
+	}
+
+	for i, tool := range state.Local {
+		toolDef, ok := t.funcMapping[tool.Name]
+		if !ok {
+			state.Local[i].ResultJSON = buildErrorText(tool.Name, 0, "")
+			continue
+		}
+
+		toolValue := reflect.New(reflect.TypeOf(toolDef)).Interface()
+
+		if err := json.Unmarshal(tool.ArgsJSON, toolValue); err != nil {
+			state.Local[i].ResultJSON = buildErrorText(tool.Name, 1, err.Error())
+			continue
+		}
+
+		toolSchema, ok := toolValue.(LocalTool)
+		if !ok {
+			state.Local[i].ResultJSON = buildErrorText(tool.Name, 1, "Internal tool error: tool interface mismatch")
+			continue
+		}
+
+		result, err := toolSchema.Execute(deps)
+		if err != nil {
+			state.Local[i].ResultJSON = buildErrorText(tool.Name, 1, err.Error())
+			continue
+		}
+
+		state.Local[i].ResultJSON = result
+
+	}
 }

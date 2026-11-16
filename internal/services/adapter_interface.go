@@ -13,6 +13,7 @@ type Adapter interface {
 	InterceptEvent([]byte) (bool, error)
 	GetHoldStatus() schemas.HoldStatus
 	GetPersistData() dbtables.PersistData
+	GetNextFuncReq() (schemas.Request, error)
 }
 
 type AdapterFactory func(schemas.Request, *appcontext.AppCtx) (Adapter, error)

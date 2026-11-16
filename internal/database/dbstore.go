@@ -88,6 +88,28 @@ func (d *DBStore) GetLatestChatRecord(headers schemas.WebUIHeaders, ctx context.
 		First(ctx)
 }
 
+type UsageSummary struct {
+	Model       string `json:"model"`
+	TotalInput  int64  `json:"total_input"`
+	TotalOutput int64  `json:"total_output"`
+	TotalTokens int64  `json:"total_tokens"`
+}
+
+func (d *DBStore) GetUsageConsume(userID string, strat int64, end int64, ctx context.Context) ([]UsageSummary, error) {
+	records, err := gorm.G[UsageSummary](d.GormDB).
+		Table("user_usage").
+		Select(`
+               model,
+               SUM(input_tokens) AS total_input,
+               SUM(output_tokens) AS total_output,
+               SUM(total_tokens) AS total_tokens
+        `).
+		Where("user_id = ? AND created_at >= ? AND created_at <= ?", userID, strat, end).
+		Group("model").Find(ctx)
+
+	return records, err
+}
+
 func (d *DBStore) SavePersistData[T any](ctx context.Context, persistDto *T) error {
 	return gorm.G[T](d.GormDB).Create(ctx, persistDto)
 }

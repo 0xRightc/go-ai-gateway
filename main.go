@@ -1,9 +1,11 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"go-ai-gateway/internal/appcontext"
 	"go-ai-gateway/internal/routers"
+	"go-ai-gateway/servicesCache"
 	"log/slog"
 	"net/http"
 	"time"
@@ -21,7 +23,7 @@ func routerMount(appCtx *appcontext.AppCtx) error {
 
 	slog.Info("HTTP server listening", "addr", server.Addr)
 	err := server.ListenAndServe()
-	if err != nil {
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("http server listen err: %w", err)
 	}
 
@@ -39,6 +41,8 @@ func main() {
 
 		appCtx.LogClose()
 	}()
+
+	go servicesCache.StartClearUpToolCache()
 
 	err := routerMount(appCtx)
 	if err != nil {

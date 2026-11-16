@@ -138,21 +138,42 @@ func (cf *ChatFlow) chatFlowStep(resp iter.Seq2[[]byte, error]) iter.Seq2[[]byte
 
 			case beginLocalFuncStep:
 
+				switch cf.adapter.GetHoldStatus().Mode {
+				case schemas.HoldDrop:
+					nextReq, err := cf.adapter.GetNextFuncReq()
+					if err != nil {
+						yield(nil, err)
+						return
+					}
+
+					resp = cf.runner(cf.appCtx, nextReq)
+					cf.flowStep = initStep
+
+				case schemas.HoldCache:
+					if _, err := cf.adapter.GetNextFuncReq(); err != nil {
+						yield(nil, err)
+						return
+					}
+
+					cf.flowStep = pushCompletedStep
+
+				default:
+					yield(nil, fmt.Errorf("provider:%s beginLocalFuncStep unexpected  hold", cf.dto.Provider))
+					return
+				}
+
 			case PersistDataStep:
 				cf.SavePersistData()
 
 				switch mode := cf.adapter.GetHoldStatus().Mode; mode {
 				case schemas.HoldPending:
-					yield(nil, fmt.Errorf("provider:%s unexpected pending hold", cf.dto.Provider))
+					yield(nil, fmt.Errorf("provider:%s PersistDataStep unexpected pending hold", cf.dto.Provider))
 					return
 
 				case schemas.HoldNone:
 					cf.flowStep = pushCompletedStep
 
-				case schemas.HoldDrop:
-					cf.flowStep = beginLocalFuncStep
-
-				case schemas.HoldCache:
+				default:
 					cf.flowStep = beginLocalFuncStep
 				}
 

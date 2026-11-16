@@ -9,6 +9,7 @@ import (
 	"go-ai-gateway/internal/database/dbtables"
 	"go-ai-gateway/internal/provider"
 	"go-ai-gateway/internal/schemas"
+	"go-ai-gateway/servicesCache"
 	"slices"
 )
 
@@ -171,7 +172,78 @@ func (adapter *OpenAIAdapter) GetHoldStatus() schemas.HoldStatus {
 	return adapter.HoldData
 }
 
-func (adapter *OpenAIAdapter) GetNextFuncReq() {}
+func (adapter *OpenAIAdapter) GetNextFuncReq() (schemas.Request, error) {
+	adapter.appCtx.ToolCore.ExecuteFunc(
+		&adapter.ToolState,
+		adapter.dto.ReqCtx,
+		adapter.dto.WebUIHeaders,
+	)
+
+	// openAI Responses接口,并不要求func_call_output进行按序返回
+	// 此为作者个人喜好,别问为什么排序
+	resultSort := slices.SortedFunc(
+		slices.Values(adapter.ToolState.Local),
+		func(a, b schemas.CollectTool) int {
+			return cmp.Compare(a.Index, b.Index)
+		})
+
+	if adapter.HoldData.Mode == schemas.HoldCache {
+		adapter.ToolState.Local = resultSort
+		servicesCache.SetToolCache(adapter.ToolState)
+		return schemas.Request{}, nil
+	}
+
+	var newRespDto schemas.OpenAIRespDTO
+	if err := json.Unmarshal(adapter.dto.Body, &newRespDto); err != nil {
+		return schemas.Request{}, fmt.Errorf("openAI adapter.GetNextFuncReq Unmarshal err: %w", err)
+	}
+
+	respID := adapter.CompletedDto.Response.RespID
+	hasRespID := respID != ""
+
+	if hasRespID {
+		newRespDto.RespID = &respID
+	} else {
+		newRespDto.RespID = nil
+	}
+
+	var calls []map[string]any
+	var callsOutput []map[string]any
+
+	for _, tool := range resultSort {
+		callsOutput = append(callsOutput, map[string]any{
+			"type":    "function_call_output",
+			"call_id": tool.CallID,
+			"output":  string(tool.ResultJSON),
+		})
+		if !hasRespID {
+			calls = append(calls, map[string]any{
+				"type":      "function_call",
+				"id":        tool.FcID,
+				"call_id":   tool.CallID,
+				"name":      tool.Name,
+				"arguments": string(tool.ArgsJSON),
+			})
+		}
+	}
+
+	calls = append(calls, callsOutput...)
+
+	if !hasRespID {
+		calls = append(newRespDto.Input, calls...)
+	}
+
+	newRespDto.Input = calls
+
+	bodyBytes, err := json.Marshal(newRespDto)
+	if err != nil {
+		return schemas.Request{}, fmt.Errorf("openAI adapter.GetNextFuncReq bodyBytes Marshal err: %w", err)
+	}
+
+	adapter.dto.Body = bodyBytes
+
+	return adapter.dto, nil
+}
 
 func (adapter *OpenAIAdapter) GetPersistData() dbtables.PersistData {
 

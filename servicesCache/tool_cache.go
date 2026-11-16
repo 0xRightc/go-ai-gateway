@@ -1,0 +1,73 @@
+package servicesCache
+
+import (
+	"fmt"
+	"go-ai-gateway/internal/schemas"
+	"log/slog"
+	"sync"
+	"time"
+)
+
+type toolCacheEntry struct {
+	toolCache sync.Map
+}
+
+var toolCache toolCacheEntry
+
+func clearExpiredToolCache() {
+	defer func() {
+		if p := recover(); p != nil {
+			slog.Error("toolCache panic", "panic", p)
+		}
+	}()
+	toolCache.toolCache.Range(func(key, value any) bool {
+		state, ok := value.(schemas.ToolCallState)
+		if !ok {
+			slog.Error("toolCache 存入错误类型", "type", fmt.Sprintf("%T", value))
+			toolCache.toolCache.Delete(key)
+			return true
+		}
+
+		if !time.Now().Before(state.ExpiresAt) {
+			toolCache.toolCache.Delete(key)
+		}
+
+		return true
+
+	})
+}
+
+func StartClearUpToolCache() {
+	// 当前无进程级CTX，不做ctx监控
+
+	ticker := time.NewTicker(360 * time.Second)
+	defer ticker.Stop()
+	for range ticker.C {
+		clearExpiredToolCache()
+	}
+}
+
+func SetToolCache(state schemas.ToolCallState) {
+	state.ExpiresAt = time.Now().Add(360 * time.Second)
+	toolCache.toolCache.Store(state.MessageID, state)
+}
+
+func GetToolCache(parentID string) *schemas.ToolCallState {
+	value, ok := toolCache.toolCache.LoadAndDelete(parentID)
+	if !ok {
+		return nil
+	}
+
+	state, ok := value.(schemas.ToolCallState)
+	if !ok {
+		slog.Error("toolCache 存入错误类型", "type", fmt.Sprintf("%T", value))
+		return nil
+	}
+
+	if !time.Now().Before(state.ExpiresAt) {
+		return nil
+	}
+
+	return &state
+
+}

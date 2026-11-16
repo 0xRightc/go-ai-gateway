@@ -103,3 +103,11 @@ type OpenaiCompleted struct {
 
 	Extra jsontext.Value `json:",embed"`
 }
+
+type FuncCallOutputItem struct {
+	Type      string          `json:"type"`
+	ID        string          `json:"id"`
+	CallID    string          `json:"call_id"`
+	Name      string          `json:"name"`
+	Arguments json.RawMessage `json:"arguments"`
+}

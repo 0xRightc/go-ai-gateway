@@ -46,12 +46,6 @@ func NewAppCtx() *AppCtx {
 
 	ctx.Settings = settings
 
-	toolCore, err := toolscore.NewToolsCore()
-	if err != nil {
-		panic(fmt.Errorf("localTool core 引导失败 %w", err))
-	}
-	ctx.ToolCore = toolCore
-
 	providerKey, err := buildProviderKey(ctx.RootPath)
 	if err != nil {
 		panic(fmt.Errorf(".env错误: %w", err))
@@ -72,6 +66,12 @@ func NewAppCtx() *AppCtx {
 		panic(err)
 	}
 	ctx.GormDB = gormDB
+
+	toolCore, err := toolscore.NewToolsCore(ctx.GormDB)
+	if err != nil {
+		panic(fmt.Errorf("localTool core 引导失败 %w", err))
+	}
+	ctx.ToolCore = toolCore
 
 	return ctx
 }

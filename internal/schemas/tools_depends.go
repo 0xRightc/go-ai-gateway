@@ -2,6 +2,7 @@ package schemas
 
 import (
 	"encoding/json"
+	"time"
 )
 
 type CollectTool struct {
@@ -21,6 +22,8 @@ type CollectTool struct {
 type ToolCallState struct {
 	// MessageID 为OpenWebui 带入得messageID
 	MessageID string
-	Remote    []CollectTool
-	Local     []CollectTool
+	ExpiresAt time.Time
+
+	Remote []CollectTool
+	Local  []CollectTool
 }

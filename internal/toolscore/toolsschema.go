@@ -1,20 +1,25 @@
 package toolscore
 
 import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"reflect"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type LocalTool interface {
 	MetaData() (map[string]any, error)
 	ToolName() string
+	Execute(deps *ToolDeps) (jsontext.Value, error)
 }
 
 type UsageTool struct {
-	StartTime string `json:"start_time" desc:"查询token消耗的起始时间，请结合问题进行分析，格式严格限制于：%Y-%m-%d %H:%M:%S" required:"true"`
-	EndTime   string `json:"end_time" desc:"查询token消耗的结束时间，请结合问题进行分析，格式严格限制于：%Y-%m-%d %H:%M:%S" required:"true"`
+	StartTime string `json:"start_time" desc:"查询token消耗的起始时间，请结合问题进行分析，格式严格限制于：RFC3339" required:"true"`
+	EndTime   string `json:"end_time" desc:"查询token消耗的结束时间，请结合问题进行分析，格式严格限制于：RFC3339" required:"true"`
 }
 
 func (u UsageTool) MetaData() (map[string]any, error) {
@@ -35,7 +40,46 @@ func (u UsageTool) MetaData() (map[string]any, error) {
 
 }
 
+func (u UsageTool) Execute(deps *ToolDeps) (jsontext.Value, error) {
+	if u.EndTime == "" || u.StartTime == "" {
+		return nil, errors.New("GetUsage incomplete parameters")
+	}
+
+	startTime, err := time.Parse(time.RFC3339, u.StartTime)
+	if err != nil {
+		return nil, err
+	}
+	endTime, err := time.Parse(time.RFC3339, u.EndTime)
+	if err != nil {
+		return nil, err
+	}
+	if startTime.After(endTime) {
+		return nil, errors.New("start_time must not be later than end_time")
+	}
+
+	startStamp := startTime.Unix()
+	endStamp := endTime.Unix()
+
+	result, err := deps.DB.GetUsageConsume(deps.Headers.UserID, startStamp, endStamp, deps.Context)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(result) == 0 {
+		return json.Marshal("指定时间范围内没有 Token 使用记录")
+	}
+
+	resultJson, err := json.Marshal(result)
+	return resultJson, err
+}
+
 type GetTime struct{}
+
+func (g GetTime) Execute(deps *ToolDeps) (jsontext.Value, error) {
+	nowTime := time.Now().In(deps.Loc).Format(time.RFC3339)
+	data, err := json.Marshal(nowTime)
+	return data, err
+}
 
 func (g GetTime) MetaData() (map[string]any, error) {
 	parameters, err := reflexSchema(g)
