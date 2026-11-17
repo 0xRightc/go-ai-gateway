@@ -1,76 +1,72 @@
 # Go AI Gateway
 
-基于 Go 开发的多 Provider AI Gateway，主要面向 OpenWebUI，优先适配各 AI Provider 的原生协议。
+A personal, protocol-aware AI gateway written in Go 1.27, built primarily for OpenWebUI.
 
-本项目基于原有 **Python AI-GATEWAY** 的架构设计与开发经验重新实现，并非简单的代码翻译，而是一次面向 Go 语言特性、并发模型及工程结构的重构。
+This is a ground-up rewrite of [AI Gateway (Python)](https://github.com/0xRightc/ai-gateway), not a line-by-line port. **All subsequent feature development is focused here**; the Python repository is retained as the original implementation and reference.
 
-> **当前状态：Work in Progress（WIP）**
->
-> 项目仍处于早期开发阶段，暂不具备完整的 Gateway 服务能力。
+## Design
 
-## 项目定位
+- **Native protocols first.** Keep provider-specific behavior in adapters instead of forcing everything through a generic OpenAI-compatible backend.
+- **Responses-oriented.** Preserve stateful response semantics, streaming events, and tool-call context where the upstream protocol supports them.
+- **Explicit orchestration.** Separate HTTP transport, provider runners, protocol adapters, ChatFlow, and local tool execution.
+- **Small, inspectable runtime.** Standard-library HTTP server, Go iterators, JSON v2, YAML configuration, and SQLite.
 
-延续 Python 版本的核心设计理念：
+## Implementation
 
-- **Native Protocol First**：优先使用各 Provider 原生 API，而非统一套用 OpenAI Compatible。
-- **Responses-Oriented**：以现代 Responses 风格交互语义为主要设计方向。
-- **OpenWebUI Integration**：围绕 OpenWebUI 的模型、消息、工具及上下文机制进行适配。
-- **Provider Independence**：保留不同 Provider 的原生特性，在适配层处理协议差异。
-- **Keep It Simple**：减少不必要的抽象，优先保持代码结构清晰、易于维护。
+- OpenAI Responses API routing, SSE interception, and streaming/non-streaming flows
+- ChatFlow state machine for response completion, persistence, tool execution, and continuation
+- Local function calling with argument decoding, tool result handling, and continuation requests
+- Local/Remote tool-call coordination and temporary state caching for OpenWebUI
+- Model discovery, regex filtering, TTL caching, and singleflight request deduplication
+- Usage and response-state persistence with GORM + SQLite (WAL)
+- Provider-specific configuration and error handling
 
-## 当前开发进度
+## Status
 
-| 模块 | 状态 |
-|---|---|
-| 应用初始化与配置加载 | 🟡 基础实现 |
-| Provider 注册与管理 | 🟡 基础实现 |
-| HTTP API Client | 🟡 基础实现 |
-| Provider 错误处理 | 🟡 基础实现 |
-| Models Schema / JSON 解析 | ✅ 已实现 |
-| Models 正则过滤 | ✅ 已实现 |
-| Models TTL 缓存 | ✅ 已实现 |
-| Singleflight 并发请求去重 | ✅ 已实现 |
-| Models HTTP Router | 🟡 开发中 |
-| Conversation / Streaming | ⏳ 待开发 |
-| Function Calling / Tool Runtime | ⏳ 待开发 |
-| Provider State / 上下文管理 | ⏳ 待开发 |
-| 数据持久化与 Usage 统计 | ⏳ 待开发 |
-| Docker 部署 | ⏳ 待开发 |
+**WIP — personal development project, not production-ready.**
 
-当前主要围绕 **Models API** 完善基础调用链，随后逐步实现各 Provider 的 Conversation Runtime。
+OpenAI is the active conversation adapter. Local tool calls have been exercised end-to-end (time and usage queries). Mixed Local/Remote tool calls are implemented but **not yet integration-tested**. Other providers are represented in the configuration and architecture; their conversation adapters are not yet complete.
 
-## 项目结构
+## Layout
 
 ```text
-go-ai-gateway/
-├── internal/
-│   ├── apiclient/       # HTTP Client 与请求错误处理
-│   ├── appcontext/      # 应用上下文及初始化
-│   ├── database/        # 配置结构与模板管理
-│   ├── exceptions/      # 统一异常定义
-│   ├── infra/           # 日志等基础设施
-│   ├── models/          # 模型解析、过滤与缓存
-│   ├── provider/        # Provider 定义
-│   ├── routers/         # HTTP 路由
-│   └── schemas/         # 通用请求结构
-├── runtime_config/      # YAML 运行配置
-├── main.go
-├── go.mod
-└── go.sum
+internal/
+  apiclient/         HTTP transport
+  appcontext/        Application initialization
+  configstore/       YAML configuration
+  database/          SQLite persistence
+  models/            Model discovery and cache
+  provider/          Provider definitions
+  routers/           HTTP endpoints and request handling
+  schemas/           Shared DTOs and state
+  services/
+    chatflow/        Conversation orchestration
+    openaiAdapter/   OpenAI protocol adapter
+    providerRunner/  Provider response streams
+  toolscore/         Local tool registry and execution
+runtime_config/      Runtime YAML files
+servicesCache/       Temporary tool-call state
+main.go
 ```
 
-## 与 Python 版本的关系
+## Development
 
-Python AI-GATEWAY 是本项目的前身，已实现多 Provider 接入、Streaming、Function Calling、Tool Runtime 及 OpenWebUI 适配等核心能力。
+Requires **Go 1.27** and a working C toolchain for the SQLite CGO driver.
 
-Go 版本将继承其经过验证的设计思路，同时重新评估模块划分、并发控制、协议适配与运行时管理。
+```bash
+go mod download
+go run .
+```
 
-后续计划逐步将主要开发工作转向 Go 版本，Python 版本则以维护、修复及必要的兼容性更新为主。
+The HTTP server currently listens on `0.0.0.0:3330`. Available routes:
 
-该计划可能根据实际开发进度调整。
+```text
+GET  /openai/v1/models
+POST /openai/v1/responses
+```
+
+Requests require a gateway bearer token. Conversation requests also depend on OpenWebUI forwarding its user, chat, and message headers. Configuration lives under `runtime_config/`; credentials are supplied through the application environment.
 
 ---
 
-**Development by Rightc**
-
-*2026-10*
+Built by Rightc.
