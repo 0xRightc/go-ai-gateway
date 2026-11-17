@@ -7,6 +7,7 @@ import (
 	"go-ai-gateway/internal/routers/buildbody"
 	"go-ai-gateway/internal/schemas"
 	"go-ai-gateway/internal/services/chatflow"
+	"io"
 	"log/slog"
 	"net/http"
 )
@@ -42,7 +43,30 @@ func OpenaiChat(appCtx *appcontext.AppCtx) http.Handler {
 			}).WriteError(w)
 			return
 		}
-		_ = chatFlow
 
+		flowResp, err := chatFlow.Run()
+		if err != nil {
+			slog.Error("ChatFlow Run Error",
+				"error", err,
+				"provider", provider.Openai)
+
+			(&exceptions.GatewayError{
+				Message:    err.Error(),
+				Code:       "gateway_chatFlow_error",
+				HTTPStatus: http.StatusBadRequest,
+			}).WriteError(w)
+			return
+		}
+
+		defer func() {
+			_ = flowResp.Body.Close()
+		}()
+
+		w.Header().Set("Content-Type", flowResp.ContentType)
+
+		_, err = io.Copy(w, flowResp.Body)
+		if err != nil {
+			slog.Error("io.Copy Error", "error", err, "provider", provider.Openai)
+		}
 	})
 }

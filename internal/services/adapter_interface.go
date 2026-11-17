@@ -14,6 +14,7 @@ type Adapter interface {
 	GetHoldStatus() schemas.HoldStatus
 	GetPersistData() dbtables.PersistData
 	GetNextFuncReq() (schemas.Request, error)
+	NormalizeResponse(line []byte) error
 }
 
 type AdapterFactory func(schemas.Request, *appcontext.AppCtx) (Adapter, error)

@@ -9,6 +9,7 @@ import (
 	"go-ai-gateway/internal/database"
 	"go-ai-gateway/internal/provider"
 	"go-ai-gateway/internal/schemas"
+	"log/slog"
 	"maps"
 	"reflect"
 	"time"
@@ -195,6 +196,10 @@ func (t *ToolsCore) ExecuteFunc(state *schemas.ToolCallState, ctx context.Contex
 	for i, tool := range state.Local {
 		toolDef, ok := t.funcMapping[tool.Name]
 		if !ok {
+			slog.Error(
+				"非法 Local Tool",
+				"tool", tool.Name,
+			)
 			state.Local[i].ResultJSON = buildErrorText(tool.Name, 0, "")
 			continue
 		}
@@ -202,18 +207,36 @@ func (t *ToolsCore) ExecuteFunc(state *schemas.ToolCallState, ctx context.Contex
 		toolValue := reflect.New(reflect.TypeOf(toolDef)).Interface()
 
 		if err := json.Unmarshal(tool.ArgsJSON, toolValue); err != nil {
+			slog.Error(
+				"Local Tool 参数反序列化失败",
+				"tool", tool.Name,
+				"call_id", tool.CallID,
+				"err", err,
+				"args", string(tool.ArgsJSON),
+			)
 			state.Local[i].ResultJSON = buildErrorText(tool.Name, 1, err.Error())
 			continue
 		}
 
 		toolSchema, ok := toolValue.(LocalTool)
 		if !ok {
+			slog.Error(
+				"非法 Local Tool 反射类型",
+				"tool", tool.Name,
+			)
 			state.Local[i].ResultJSON = buildErrorText(tool.Name, 1, "Internal tool error: tool interface mismatch")
 			continue
 		}
 
 		result, err := toolSchema.Execute(deps)
 		if err != nil {
+			slog.Error(
+				"Local Tool 执行失败",
+				"tool", tool.Name,
+				"call_id", tool.CallID,
+				"err", err,
+				"args", string(tool.ArgsJSON),
+			)
 			state.Local[i].ResultJSON = buildErrorText(tool.Name, 1, err.Error())
 			continue
 		}

@@ -3,7 +3,6 @@ package buildbody
 import (
 	"context"
 	"encoding/json/v2"
-	"errors"
 	"fmt"
 	"go-ai-gateway/internal/appcontext"
 	"go-ai-gateway/internal/database"
@@ -16,8 +15,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"gorm.io/gorm"
 )
 
 func verifyInput(input []map[string]any) error {
@@ -47,12 +44,12 @@ func GetLastRespID(
 
 	result, err := db.GetLatestChatRecord(webuiCtx, ctx)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return input, "", nil
-		}
-
 		slog.Error("GetLatestChatRecord 查询数据库出现错误", "err", err)
 		return input, "", err
+	}
+
+	if result == nil {
+		return input, "", nil
 	}
 
 	if result.Provider != name {
@@ -141,10 +138,16 @@ func BuildOpenaiBody(
 			return schemas.Request{}, err
 		}
 
-		newDto.Input = newInput
-		if respID != "" {
+		hasRespID := respID != ""
+		if hasRespID {
 			newDto.RespID = new(respID)
 		}
+
+		mergeToolInput, err := ResolveOpenaiMixedTools(newInput, webuiCtx.ParentID, hasRespID)
+		if err != nil {
+			return schemas.Request{}, err
+		}
+		newDto.Input = mergeToolInput
 
 		// 仅对正常聊天中的 OpenWebUI 远程 Tool 强制流式
 		if len(newDto.Tools) > 0 {

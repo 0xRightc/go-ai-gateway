@@ -30,7 +30,6 @@ const (
 type FlowResponse struct {
 	Body        io.ReadCloser
 	ContentType string
-	StatusCode  int
 }
 
 type ChatFlow struct {
@@ -133,11 +132,55 @@ func (cf *ChatFlow) chatFlowStep(resp iter.Seq2[[]byte, error]) iter.Seq2[[]byte
 					continue
 				}
 
+				if !yield(line, nil) {
+					return
+				}
+
 			case nonStreamStep:
-			//  非流式非核心接口,仅保留基本文本响应,不承载复杂任务和tool执行响应,用于常规开发调试和基础响应
+				//  非流式非核心接口,仅保留基本文本响应,不承载复杂任务和tool执行响应,用于常规开发调试和基础响应
+				var data []byte
+				count := 0
+
+			loopBreak:
+				for {
+					snapDate, err, ok := next()
+					if err != nil {
+						yield(nil, err)
+						return
+					}
+
+					switch {
+					case count == 1 && !ok:
+						if err = cf.adapter.NormalizeResponse(data); err != nil {
+							yield(nil, err)
+							return
+						}
+						cf.flowStep = PersistDataStep
+
+						break loopBreak
+
+					case count == 0 && !ok:
+						yield(data, fmt.Errorf(
+							"provider: %s non-stream response: expected one item, got none",
+							cf.dto.Provider,
+						))
+						return
+
+					case count == 1 && ok:
+						yield(data, fmt.Errorf(
+							"provider: %s non-stream response: expected exactly one item, got multiple",
+							cf.dto.Provider,
+						))
+						return
+
+					default:
+						data = snapDate
+						count++
+					}
+
+				}
 
 			case beginLocalFuncStep:
-
 				switch cf.adapter.GetHoldStatus().Mode {
 				case schemas.HoldDrop:
 					nextReq, err := cf.adapter.GetNextFuncReq()
@@ -145,6 +188,11 @@ func (cf *ChatFlow) chatFlowStep(resp iter.Seq2[[]byte, error]) iter.Seq2[[]byte
 						yield(nil, err)
 						return
 					}
+
+					stop()
+					cf.adapter.ReState()
+
+					cf.dto = nextReq
 
 					resp = cf.runner(cf.appCtx, nextReq)
 					cf.flowStep = initStep
@@ -179,7 +227,9 @@ func (cf *ChatFlow) chatFlowStep(resp iter.Seq2[[]byte, error]) iter.Seq2[[]byte
 
 			case pushCompletedStep:
 				completedDto := cf.adapter.GetHoldStatus()
-				yield(completedDto.CompletedData, nil)
+				if !yield(completedDto.CompletedData, nil) {
+					return
+				}
 				cf.flowStep = finishStep
 
 			case finishStep:

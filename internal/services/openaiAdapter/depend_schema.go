@@ -60,11 +60,11 @@ type OpenaiDelta struct {
 }
 
 type OpenaiFuncDone struct {
-	Type        string          `json:"type"`
-	Arguments   json.RawMessage `json:"arguments"`
-	ItemID      string          `json:"item_id"`
-	OutputIndex int             `json:"output_index"`
-	Sequence    int             `json:"sequence_number"`
+	Type        string         `json:"type"`
+	Arguments   jsontext.Value `json:"arguments"`
+	ItemID      string         `json:"item_id"`
+	OutputIndex int            `json:"output_index"`
+	Sequence    int            `json:"sequence_number"`
 }
 
 type OpenaiItemDone struct {

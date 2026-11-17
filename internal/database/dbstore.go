@@ -81,11 +81,22 @@ func (d *DBStore) openDB() (*gorm.DB, error) {
 
 }
 
-func (d *DBStore) GetLatestChatRecord(headers schemas.WebUIHeaders, ctx context.Context) (dbtables.ChatRecord, error) {
-	return gorm.G[dbtables.ChatRecord](d.GormDB).
+func (d *DBStore) GetLatestChatRecord(headers schemas.WebUIHeaders, ctx context.Context) (*dbtables.ChatRecord, error) {
+	record, err := gorm.G[dbtables.ChatRecord](d.GormDB).
 		Where("user_id = ? AND chat_id = ?", headers.UserID, headers.ChatID).
 		Order("created_at desc, id desc").
-		First(ctx)
+		Limit(1).
+		Find(ctx)
+
+	if err != nil {
+		return nil, err
+	}
+
+	if len(record) == 0 {
+		return nil, nil
+	}
+
+	return &record[0], nil
 }
 
 type UsageSummary struct {

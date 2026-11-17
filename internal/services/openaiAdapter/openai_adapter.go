@@ -3,6 +3,7 @@ package openaiAdapter
 import (
 	"bytes"
 	"cmp"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"go-ai-gateway/internal/appcontext"
@@ -10,6 +11,7 @@ import (
 	"go-ai-gateway/internal/provider"
 	"go-ai-gateway/internal/schemas"
 	"go-ai-gateway/servicesCache"
+	"log/slog"
 	"slices"
 )
 
@@ -128,19 +130,24 @@ func (adapter *OpenAIAdapter) parseSSEDone(line []byte) (bool, error) {
 		return false, nil
 	}
 
-	var funcArgs []byte
+	var funcArgs jsontext.Value
 
 	if doneDto.Arguments.IsValid() {
-		funcArgs = doneDto.Arguments
+		raw, err := jsontext.AppendUnquote(nil, doneDto.Arguments)
+		if err != nil {
+			slog.Error("parse SSE JSON fail AppendUnquote", "provider", adapter.dto.Provider, "err", err)
+
+		} else {
+			funcArgs = raw
+		}
 	}
 
 	tool := &adapter.ToolState.Local[index]
-
-	if len(funcArgs) == 0 {
+	if !funcArgs.IsValid() {
+		slog.Error("funcArgs JSON fail", "provider", adapter.dto.Provider, "data", string(funcArgs))
 		if !tool.ArgsJSON.IsValid() {
-			return false, fmt.Errorf("openAi func args 无法序列化")
+			return false, fmt.Errorf("invalid json format")
 		}
-
 		funcArgs = tool.ArgsJSON
 	}
 
@@ -333,6 +340,30 @@ func (adapter *OpenAIAdapter) parseCompleted(line []byte) error {
 		return nil
 	}
 
+}
+
+func (adapter *OpenAIAdapter) NormalizeResponse(line []byte) error {
+	// nonStream 不进行复杂任务调度
+	var baseResponse OpenaiCompleted
+
+	if err := json.Unmarshal(line, &baseResponse.Response); err != nil {
+		return err
+	}
+
+	if slices.ContainsFunc(baseResponse.Response.Output, func(item OpenaiOutputItem) bool {
+		return item.Type == "function_call"
+	}) {
+		return fmt.Errorf("openAI nonStream 不承载tool执行,请切换模式后重试")
+	}
+
+	adapter.CompletedDto = baseResponse
+
+	adapter.HoldData = schemas.HoldStatus{
+		Mode:          schemas.HoldNone,
+		CompletedData: line,
+	}
+
+	return nil
 }
 
 func (adapter *OpenAIAdapter) InterceptEvent(line []byte) (bool, error) {
