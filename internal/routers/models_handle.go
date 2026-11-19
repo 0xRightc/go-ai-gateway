@@ -11,17 +11,17 @@ import (
 	"net/http"
 )
 
-func openaiModels(appCtx *appcontext.AppCtx) http.Handler {
+func modelsHandler(appCtx *appcontext.AppCtx, name provider.Name, path string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		schema := schemas.Request{
 			Method:   http.MethodGet,
-			Path:     "/v1/models",
+			Path:     path,
 			Stream:   false,
-			Provider: provider.Openai,
+			Provider: name,
 			ReqCtx:   r.Context(),
 		}
 
-		filterRole := appCtx.Settings.FilterRoles[provider.Openai]
+		filterRole := appCtx.Settings.FilterRoles[name]
 
 		modelsData, err := appCtx.HandlerModels.GetModels(schema, filterRole)
 		if err != nil {
@@ -42,7 +42,7 @@ func openaiModels(appCtx *appcontext.AppCtx) http.Handler {
 		w.WriteHeader(http.StatusOK)
 
 		if err := json.MarshalWrite(w, modelsData); err != nil {
-			slog.Error("OpenAI models json marshal error", slog.String("err", err.Error()))
+			slog.Error("models json marshal error", slog.String("err", err.Error()), "provider", name)
 		}
 	})
 }

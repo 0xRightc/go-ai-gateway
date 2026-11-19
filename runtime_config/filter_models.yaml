@@ -1,17 +1,21 @@
 openai:
   - "^gpt-[6-9](\\.[0-9]+)?-luna$"
-  - "^gpt-[6-9](\\.[0-9]+)?-terra$"
-  - "^gpt-[6-9](\\.[0-9]+)?-sol$"
-  - "^gpt-[6-9](\\.[0-9]+)?-astra$"
+  - "^gpt-[6-9](\\.[1-9]+)-terra$"
+  - "^gpt-[6-9](\\.[2-9]+)-sol$"
+  - "^gpt-[6-9](\\.[2-9]+)-astra$"
+
+#  领域模型，不开放，仅作记录
+#  - "^gpt-[6-9](\\.[0-9]+)?-cyber$"
 
 gemini:
   - "^gemini-[34]\\.[0-9]-(pro|pro-preview)$"
-  - "^gemini-[34]\\.[8-9]-(flash)$"
-  - "^gemini-[34]\\.[5-9]-(flash-lite)$"
-  - "^gemini-[4-9](\\.[0-9])?-(argon)$"
+  - "^gemini-[34]\\.[8-9]-flash$"
+  - "^gemini-[34]\\.[5-9]-flash-lite$"
+  - "^gemini-[4-9](\\.[0-9])?-argon$"
+  - "^gemini-[4-9](\\.[0-9])?-carbon$"
 
 claude:
-  - "^claude-fable-[5-9]-[1-9]$"
+  - "^claude-fable-[5-9]-[2-9]$"
   - "^claude-opus-[5-9]-[5-9]$"
   - "^claude-sonnet-[5-9]-[5-9]$"
   - "^claude-haiku-[5-9]-[5-9]$"

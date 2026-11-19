@@ -23,7 +23,7 @@ type ToolDeps struct {
 }
 
 type ToolsCore struct {
-	localFunc     map[provider.Name][]map[string]any
+	localFunc     map[provider.Name][]map[string]jsontext.Value
 	funcMapping   map[string]LocalTool
 	localFuncList map[provider.Name][]string
 	DB            *database.DBStore
@@ -33,7 +33,7 @@ type ToolsCore struct {
 func NewToolsCore(db *database.DBStore) (*ToolsCore, error) {
 	t := &ToolsCore{
 		funcMapping:   make(map[string]LocalTool),
-		localFunc:     make(map[provider.Name][]map[string]any),
+		localFunc:     make(map[provider.Name][]map[string]jsontext.Value),
 		localFuncList: make(map[provider.Name][]string),
 		DB:            db,
 	}
@@ -51,8 +51,8 @@ func NewToolsCore(db *database.DBStore) (*ToolsCore, error) {
 	return t, nil
 }
 
-func (t *ToolsCore) GetLocalTool(name provider.Name) ([]map[string]any, error) {
-	var tools []map[string]any
+func (t *ToolsCore) GetLocalTool(name provider.Name) ([]map[string]jsontext.Value, error) {
+	var tools []map[string]jsontext.Value
 
 	switch name {
 	case provider.Claude:

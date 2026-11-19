@@ -1,0 +1,313 @@
+package buildbody
+
+import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"go-ai-gateway/internal/schemas"
+	"log/slog"
+	"strings"
+)
+
+/*
+Package buildBody(Converter) 负责将 OpenAI Responses 协议转换为 Gemini Interactions 协议。
+
+本模块以最大程度保留原始协议的功能与语义为目标，
+在目标协议允许的范围内进行映射与适配。
+
+由于两者在数据结构、功能支持及交互机制上存在客观差异，
+本模块不保证协议间的完全等价，也不对目标协议不支持的能力进行强行兼容。
+
+- GateWay 对于Input协议字段仅接收Array,不接受纯字符串形式,
+  如：
+    input: "hello"
+
+- input内部Item接受content:string,这是Gateway规则,非Provider规则
+*/
+
+type GenerationConfigs struct {
+	ToolChoice string `json:"tool_choice"`
+}
+
+type ToolToGemini map[string]jsontext.Value
+
+type ItemContentToGemini struct {
+	Type        string          `json:"type"`
+	Annotations *jsontext.Value `json:"annotations,omitzero"`
+	Extra       jsontext.Value  `json:",embed"`
+}
+
+type SnapItemContentToGemini ItemContentToGemini
+
+func (c *ItemContentToGemini) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	// 本转换器仅处理 OpenAI Responses 输入侧的文本与图像内容。
+	// Gemini Interactions 虽支持更丰富的多模态输入，但这些能力属于目标协议的独立扩展，
+	// 不在当前协议转换策略的适配范围内。
+	if err := json.UnmarshalDecode(dec, (*SnapItemContentToGemini)(c)); err != nil {
+		return err
+	}
+
+	switch c.Type {
+	case "input_text", "output_text":
+		c.Type = "text"
+		if c.Annotations != nil {
+			c.Annotations = nil
+		}
+
+	case "input_image":
+		c.Type = "image"
+		var rawImage struct {
+			ImageURL string `json:"image_url"`
+		}
+
+		if err := json.Unmarshal(c.Extra, &rawImage); err != nil {
+			return err
+		}
+
+		data, value, ok := strings.Cut(rawImage.ImageURL, ",")
+
+		data = strings.TrimSpace(data)
+		value = strings.TrimSpace(value)
+
+		if !ok ||
+			!strings.HasPrefix(data, "data:") ||
+			!strings.HasSuffix(data, ";base64") {
+			text, _ := json.Marshal(map[string]string{
+				"text": `This content block was originally an image, 
+                         but it could not be rendered for reasons unknown. 
+                         If this image is referenced elsewhere, please do not fabricate details; 
+                         instead, state the situation as it is.`,
+			})
+			c.Type = "text"
+			c.Extra = text
+			return nil
+		}
+
+		mimeType := strings.TrimPrefix(strings.TrimSuffix(data, ";base64"), "data:")
+
+		imageBytes, err := json.Marshal(struct {
+			Data     string `json:"data"`
+			MimeType string `json:"mime_type"`
+		}{
+			Data:     value,
+			MimeType: mimeType,
+		})
+		if err != nil {
+			return err
+		}
+		c.Extra = imageBytes
+
+	default:
+		return fmt.Errorf("unsupported OpenAI content type: %q", c.Type)
+	}
+	return nil
+}
+
+type MessageContentToGemini []ItemContentToGemini
+
+type InputItemToGemini struct {
+	Type    string                 `json:"type"`
+	Role    *string                `json:"role,omitzero"`
+	Content MessageContentToGemini `json:"content,omitempty"`
+
+	FuncExtra *jsontext.Value `json:",embed"`
+}
+
+func (m *MessageContentToGemini) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	switch dec.PeekKind() {
+	// Gemini同样支持content为string的情况,此处进行强转,为Gateway行为
+	case '"':
+		var s string
+		if err := json.UnmarshalDecode(dec, &s); err != nil {
+			return err
+		}
+
+		extra, err := json.Marshal(struct {
+			Text string `json:"text"`
+		}{
+			Text: s,
+		})
+		if err != nil {
+			return err
+		}
+
+		*m = MessageContentToGemini{{
+			Type:  "text",
+			Extra: extra,
+		},
+		}
+		return nil
+
+	case '[':
+		var rawContent []ItemContentToGemini
+
+		if err := json.UnmarshalDecode(dec, &rawContent); err != nil {
+			return err
+		}
+
+		*m = rawContent
+
+	default:
+		return fmt.Errorf("unsupported message content kind: %q", dec.PeekKind())
+	}
+
+	return nil
+}
+
+type SnapInputItemToGemini InputItemToGemini
+
+func (item *InputItemToGemini) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	if err := json.UnmarshalDecode(dec,
+		(*SnapInputItemToGemini)(item)); err != nil {
+		return err
+	}
+
+	if item.Type == "" {
+		return errors.New("missing type field")
+	}
+	switch item.Type {
+	case "message":
+		if item.Role == nil {
+			return errors.New("OpenAI message missing role")
+		}
+		if item.FuncExtra != nil {
+			slog.Error("Unexpected FuncExtra in a non-function item", "item", item)
+			return errors.New("unexpected extra fields in OpenAI message")
+		}
+
+		switch *item.Role {
+		case "user":
+			item.Type = "user_input"
+
+		case "assistant":
+			item.Type = "model_output"
+
+		default:
+			return errors.New(fmt.Sprintf("unknown role %s", *item.Role))
+		}
+
+		item.Role = nil
+
+	case "function_call":
+		item.Content = nil
+		if item.FuncExtra == nil {
+			return errors.New("missing function extra field")
+		}
+		var rawCall struct {
+			ID        string `json:"id"`
+			CallID    string `json:"call_id"`
+			Name      string `json:"name"`
+			Arguments string `json:"arguments"`
+		}
+
+		if err := json.Unmarshal(*item.FuncExtra, &rawCall); err != nil {
+			return err
+		}
+
+		args := jsontext.Value(rawCall.Arguments)
+		if !args.IsValid() || args.Kind() != '{' {
+			return errors.New("invalid arguments")
+		}
+
+		dataBytes, err := json.Marshal(struct {
+			ID        string         `json:"id"`
+			Name      string         `json:"name"`
+			Arguments jsontext.Value `json:"arguments"`
+		}{
+			ID:        rawCall.CallID,
+			Name:      rawCall.Name,
+			Arguments: args,
+		})
+		if err != nil {
+			return err
+		}
+
+		*item.FuncExtra = dataBytes
+
+	case "function_call_output":
+		item.Content = nil
+		if item.FuncExtra == nil {
+			return errors.New("missing function extra field")
+		}
+		item.Type = "function_result"
+
+		var rawCallOutput struct {
+			CallID string `json:"call_id"`
+			Output string `json:"output"`
+		}
+
+		if err := json.Unmarshal(*item.FuncExtra, &rawCallOutput); err != nil {
+			return err
+		}
+
+		// OpenAI function_call_output 与 Gemini function_result 的结果结构不同。
+		// 当前仅支持 OpenAI output 为字符串的情况，
+		// 将其映射为 Gemini result 中的单个 text 内容项。
+		// 暂不处理 output 为内容项数组的情况，避免未经验证的多模态映射。
+		dataBytes, err := json.Marshal(struct {
+			// Gemini Result含有该字段,但是属于非required,若无特殊需求,不要强行映射
+			//Name string `json:"name"`
+			CallID string `json:"call_id"`
+			Result []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"result"`
+		}{
+			CallID: rawCallOutput.CallID,
+			Result: []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			}{
+				{
+					Type: "text",
+					Text: rawCallOutput.Output,
+				},
+			},
+		})
+		if err != nil {
+			return err
+		}
+
+		*item.FuncExtra = dataBytes
+
+	default:
+		return errors.New(" field Gemini invalid item type field")
+	}
+
+	return nil
+}
+
+type GeminiResponse struct {
+	SystemInstruction string `json:"system_instruction"`
+	InteractionID     string `json:"previous_interaction_id"`
+	Store             bool   `json:"store"`
+	Stream            bool   `json:"stream"`
+	Model             string `json:"model"`
+
+	Tools []ToolToGemini      `json:"tools"`
+	Input []InputItemToGemini `json:"input"`
+
+	GenerationConfig GenerationConfigs `json:"generation_config"`
+}
+
+func (t *ToolToGemini) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	if err := json.UnmarshalDecode(dec,
+		(*map[string]jsontext.Value)(t)); err != nil {
+		return err
+	}
+
+	delete(*t, "strict")
+
+	return nil
+}
+
+func NewGeminiResponse() GeminiResponse {
+	return GeminiResponse{
+		SystemInstruction: schemas.SystemPrompt,
+		Store:             true,
+		GenerationConfig: GenerationConfigs{
+			ToolChoice: "auto",
+		},
+	}
+}

@@ -1,5 +1,7 @@
 package schemas
 
+import "encoding/json/jsontext"
+
 /*
 800K ≈ GPT-6 系列 1,050,000 Token 上下文窗口的 76%。
 
@@ -26,11 +28,11 @@ func NewCompactThreshold() []CompactThreshold {
 }
 
 type OpenAIRespDTO struct {
-	Instructions string           `json:"instructions"`
-	Stream       bool             `json:"stream"`
-	Model        string           `json:"model"`
-	Tools        []map[string]any `json:"tools"`
-	Input        []map[string]any `json:"input"`
+	Instructions string                      `json:"instructions"`
+	Stream       bool                        `json:"stream"`
+	Model        string                      `json:"model"`
+	Tools        []map[string]jsontext.Value `json:"tools"`
+	Input        []map[string]any            `json:"input"`
 
 	RespID *string `json:"previous_response_id,omitzero"`
 	Store  bool    `json:"store"`
@@ -50,7 +52,7 @@ type OpenAIRespDTO struct {
 func NewOpenAIReqDTO() *OpenAIRespDTO {
 	return &OpenAIRespDTO{
 		Instructions:      SystemPrompt,
-		Tools:             make([]map[string]any, 0),
+		Tools:             make([]map[string]jsontext.Value, 0),
 		Input:             make([]map[string]any, 0),
 		Store:             true,
 		ToolChoice:        "auto",

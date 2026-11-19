@@ -12,9 +12,13 @@ import (
 )
 
 type LocalTool interface {
-	MetaData() (map[string]any, error)
+	MetaData() (map[string]jsontext.Value, error)
 	ToolName() string
 	Execute(deps *ToolDeps) (jsontext.Value, error)
+}
+
+func toJSONValue(data any) (jsontext.Value, error) {
+	return json.Marshal(data)
 }
 
 type UsageTool struct {
@@ -22,18 +26,28 @@ type UsageTool struct {
 	EndTime   string `json:"end_time" desc:"查询token消耗的结束时间，请结合问题进行分析，格式严格限制于：RFC3339" required:"true"`
 }
 
-func (u UsageTool) MetaData() (map[string]any, error) {
+func (u UsageTool) MetaData() (map[string]jsontext.Value, error) {
 	parameters, err := reflexSchema(u)
 	if err != nil {
 		return nil, err
 	}
 
-	toolSchema := map[string]any{
-		"type":        "function",
-		"name":        u.ToolName(),
-		"description": "用于查询数据库中存储的tokens消耗记录，如有需求可以调用",
-		"parameters":  parameters,
-		"strict":      true,
+	parametersJSON, err := toJSONValue(parameters)
+	if err != nil {
+		return nil, err
+	}
+
+	name, err := toJSONValue(u.ToolName())
+	if err != nil {
+		return nil, err
+	}
+
+	toolSchema := map[string]jsontext.Value{
+		"type":        jsontext.Value(`"function"`),
+		"name":        name,
+		"description": jsontext.Value(`"用于查询数据库中存储的tokens消耗记录，如有需求可以调用"`),
+		"parameters":  parametersJSON,
+		"strict":      jsontext.Value(`true`),
 	}
 
 	return toolSchema, nil
@@ -81,18 +95,27 @@ func (g GetTime) Execute(deps *ToolDeps) (jsontext.Value, error) {
 	return data, err
 }
 
-func (g GetTime) MetaData() (map[string]any, error) {
+func (g GetTime) MetaData() (map[string]jsontext.Value, error) {
 	parameters, err := reflexSchema(g)
 	if err != nil {
 		return nil, err
 	}
 
-	return map[string]any{
-		"type":        "function",
-		"name":        g.ToolName(),
-		"description": "查询当前时间,若有需求可以调用",
-		"parameters":  parameters,
-		"strict":      true,
+	parametersJSON, err := toJSONValue(parameters)
+	if err != nil {
+		return nil, err
+	}
+
+	name, err := toJSONValue(g.ToolName())
+	if err != nil {
+		return nil, err
+	}
+	return map[string]jsontext.Value{
+		"type":        jsontext.Value(`"function"`),
+		"name":        name,
+		"description": jsontext.Value(`"查询当前时间,若有需求可以调用"`),
+		"parameters":  parametersJSON,
+		"strict":      jsontext.Value(`true`),
 	}, nil
 }
 

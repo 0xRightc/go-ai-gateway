@@ -4,6 +4,7 @@ import (
 	"crypto/subtle"
 	"go-ai-gateway/internal/appcontext"
 	"go-ai-gateway/internal/exceptions"
+	"go-ai-gateway/internal/provider"
 	"net/http"
 	"strings"
 )
@@ -62,8 +63,11 @@ func verifyHeaders(next http.Handler) http.Handler {
 func Register(appCtx *appcontext.AppCtx) http.Handler {
 	mux := http.NewServeMux()
 
-	mux.Handle("GET /openai/v1/models", openaiModels(appCtx))
 	mux.Handle("POST /openai/v1/responses", verifyHeaders(OpenaiChat(appCtx)))
+	mux.Handle("POST /gemini/v1/responses", verifyHeaders(GeminiChat(appCtx)))
+
+	mux.Handle("GET /openai/v1/models", modelsHandler(appCtx, provider.Openai, "/v1/models"))
+	mux.Handle("GET /gemini/v1/models", modelsHandler(appCtx, provider.Gemini, "/v1beta/models"))
 
 	return verifyGatewayKey(mux, appCtx.GateWayKey)
 }
