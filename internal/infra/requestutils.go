@@ -6,8 +6,8 @@ import (
 	"slices"
 )
 
-func RemoteFilter(filter []string, tools []map[string]jsontext.Value) []map[string]jsontext.Value {
-	return slices.DeleteFunc(tools, func(item map[string]jsontext.Value) bool {
+func RemoteFilter[M ~map[string]jsontext.Value, S []M](filter []string, tools S) S {
+	return slices.DeleteFunc(tools, func(item M) bool {
 		nameValue, ok := item["name"]
 		if !ok {
 			return true

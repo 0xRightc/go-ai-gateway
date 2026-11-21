@@ -51,6 +51,8 @@ func (c *ItemContentToGemini) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	switch c.Type {
 	case "input_text", "output_text":
 		c.Type = "text"
+		// 此处保留扩展,Annotations字段有大量无法映射的内容,如web_search虽然结构体完全一致
+		// 但是索引单位index,openAI与Gemini是两个坐标系
 		if c.Annotations != nil {
 			c.Annotations = nil
 		}
@@ -107,6 +109,7 @@ func (c *ItemContentToGemini) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 type MessageContentToGemini []ItemContentToGemini
 
 type InputItemToGemini struct {
+	IsSkip  bool                   `json:"-"`
 	Type    string                 `json:"type"`
 	Role    *string                `json:"role,omitzero"`
 	Content MessageContentToGemini `json:"content,omitempty"`
@@ -167,6 +170,9 @@ func (item *InputItemToGemini) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return errors.New("missing type field")
 	}
 	switch item.Type {
+	case "web_search_call", "reasoning":
+		item.IsSkip = true
+
 	case "message":
 		if item.Role == nil {
 			return errors.New("OpenAI message missing role")
@@ -190,6 +196,27 @@ func (item *InputItemToGemini) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		item.Role = nil
 
 	case "function_call":
+		/*
+			Gemini Interactions Function Call 协议差异：
+
+			1. 流式 step.delta / arguments_delta：
+			   arguments 为 JSON string，承载 JSON 参数文本片段。
+
+			2. 非流式 function_call：
+			   arguments 为 JSON object。
+
+			3. 无状态历史回传 function_call：
+			   arguments 必须恢复为 JSON object，不能直接传 JSON string。
+			   (what fucking are you doing？ Gemini, Why? Why? Why?)
+
+			注意：
+			OpenAI Responses 的 function_call.arguments 始终为 JSON string。
+			因此从 OpenAI 历史转换到 Gemini 时，必须将 arguments
+			字符串内容解析为 JSON 对象，不能直接使用 string 或二次 Marshal。
+
+			该规则只针对 function_call.arguments，
+			不要与 function_result 的 result/text 字段混淆。
+		*/
 		item.Content = nil
 		if item.FuncExtra == nil {
 			return errors.New("missing function extra field")
@@ -247,7 +274,8 @@ func (item *InputItemToGemini) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		// 暂不处理 output 为内容项数组的情况，避免未经验证的多模态映射。
 		dataBytes, err := json.Marshal(struct {
 			// Gemini Result含有该字段,但是属于非required,若无特殊需求,不要强行映射
-			//Name string `json:"name"`
+			// Name string `json:"name"`
+
 			CallID string `json:"call_id"`
 			Result []struct {
 				Type string `json:"type"`
@@ -279,11 +307,11 @@ func (item *InputItemToGemini) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 }
 
 type GeminiResponse struct {
-	SystemInstruction string `json:"system_instruction"`
-	InteractionID     string `json:"previous_interaction_id"`
-	Store             bool   `json:"store"`
-	Stream            bool   `json:"stream"`
-	Model             string `json:"model"`
+	SystemInstruction string  `json:"system_instruction"`
+	InteractionID     *string `json:"previous_interaction_id,omitzero"`
+	Store             bool    `json:"store"`
+	Stream            bool    `json:"stream"`
+	Model             string  `json:"model"`
 
 	Tools []ToolToGemini      `json:"tools"`
 	Input []InputItemToGemini `json:"input"`

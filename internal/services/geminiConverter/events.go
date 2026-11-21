@@ -1,0 +1,504 @@
+package geminiConverter
+
+import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"fmt"
+	"slices"
+	"time"
+)
+
+/*
+不同 Provider 的原生协议在字段结构、事件粒度及语义表达上存在差异，
+因此无法保证协议之间的完全等价转换。
+
+Gateway 以语义对齐为目标，尽可能保留原始协议的信息与行为。
+
+对于目标协议要求、但源协议缺失且无法唯一推导的字段，
+Gateway 可进行必要的兼容性补全，但不保证其与原生字段具有完全相同的语义。
+
+对于补全或重构的非等价字段，Gateway 负责在后续请求中进行识别与还原，
+避免将兼容性字段直接作为原生协议字段透传。
+
+该转换机制不承诺协议能力的完全无损映射。
+*/
+
+func buildNewLine(event []byte, dataLine []byte) []byte {
+	return slices.Concat(event, []byte("data: "), dataLine, []byte("\n\n"))
+}
+
+type GeminiToResponses interface {
+	GeminiTo() ([]byte, bool, error)
+}
+
+func ConverterGeminiEvent[T GeminiToResponses](line []byte) ([]byte, bool, error) {
+	data, err := parseSSEEvent[T](line)
+	if err != nil {
+		return nil, false, err
+	}
+
+	return data.GeminiTo()
+}
+
+type ErrorGemini struct {
+	Error struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+func ConverterError(line []byte) ([]byte, bool, error) {
+	errData, err := parseSSEEvent[ErrorGemini](line)
+	if err != nil {
+		return nil, false, fmt.Errorf(
+			"GeminiMiddleware  route 'error' Unmarshal err: %w, rawLine: %s", err, string(line))
+	}
+
+	return nil, false, fmt.Errorf(
+		"GeminiSSE error_message: %s, error_code: %s", errData.Error.Message, errData.Error.Code)
+}
+
+type GeminiCreated struct {
+	Interaction struct {
+		Id     string `json:"id"`
+		Status string `json:"status"`
+		Object string `json:"object"`
+		Model  string `json:"model"`
+	} `json:"interaction"`
+	EventType string `json:"event_type"`
+}
+
+type ResponseItem struct {
+	ID      string `json:"id"`
+	Object  string `json:"object"`
+	Created int64  `json:"created_at"`
+	Status  string `json:"status"`
+	Model   string `json:"model"`
+}
+
+func (g GeminiCreated) GeminiTo() ([]byte, bool, error) {
+	nowTime := time.Now().Unix()
+
+	newData := struct {
+		Type     string       `json:"type"`
+		Response ResponseItem `json:"response"`
+	}{
+		Type: "response.created",
+		Response: ResponseItem{
+			ID:      g.Interaction.Id,
+			Object:  "response",
+			Created: nowTime,
+			Status:  g.Interaction.Status,
+			Model:   g.Interaction.Model,
+		},
+	}
+
+	dataLine, err := json.Marshal(newData)
+	if err != nil {
+		return nil, false, err
+	}
+
+	event := []byte("event: response.created\n")
+	return buildNewLine(event, dataLine), true, nil
+}
+
+type GeminiUpdated struct {
+	InteractionId string `json:"interaction_id"`
+	Status        string `json:"status"`
+}
+
+func (g GeminiUpdated) GeminiTo() ([]byte, bool, error) {
+	nowTime := time.Now().Unix()
+	newData := struct {
+		Type     string       `json:"type"`
+		Response ResponseItem `json:"response"`
+	}{
+		Type: "response.in_progress",
+		Response: ResponseItem{
+			ID:      g.InteractionId,
+			Object:  "response",
+			Created: nowTime,
+			Status:  "in_progress",
+		},
+	}
+
+	dataLine, err := json.Marshal(newData)
+	if err != nil {
+		return nil, false, err
+	}
+
+	event := []byte("event: response.in_progress\n")
+
+	return buildNewLine(event, dataLine), true, nil
+}
+
+type GeminiTextStart struct {
+	Index int64
+	MsgID string
+}
+
+type GeminiTextItem struct {
+	Id      string `json:"id"`
+	Type    string `json:"type"`
+	Status  string `json:"status"`
+	Content []any  `json:"content"`
+	Phase   string `json:"phase"`
+	Role    string `json:"role"`
+}
+
+type GeminiTextPart struct {
+	Type         string `json:"type"`
+	ContentIndex int64  `json:"content_index"`
+	ItemId       string `json:"item_id"`
+	OutputIndex  int64  `json:"output_index"`
+	Part         struct {
+		Type        string `json:"type"`
+		Annotations []any  `json:"annotations"`
+		Logprobs    []any  `json:"logprobs"`
+		Text        string `json:"text"`
+	} `json:"part"`
+}
+
+func (g GeminiTextStart) GeminiTo() ([]byte, bool, error) {
+	startLine, err := json.Marshal(struct {
+		Type        string         `json:"type"`
+		OutputIndex int64          `json:"output_index"`
+		Item        GeminiTextItem `json:"item"`
+	}{
+		Type:        "response.output_item.added",
+		OutputIndex: g.Index,
+		Item: GeminiTextItem{
+			Id:      g.MsgID,
+			Type:    "message",
+			Status:  "in_progress",
+			Content: []any{},
+			Phase:   "final_answer",
+			Role:    "assistant",
+		},
+
+		//	sequence_number 无法复现,全局计数非核心字段,强行复现无难度,但实际价值远低于风险
+	})
+
+	if err != nil {
+		return nil, false, err
+	}
+
+	part := GeminiTextPart{
+		Type:        "response.content_part.added",
+		ItemId:      g.MsgID,
+		OutputIndex: g.Index,
+	}
+
+	part.Part.Type = "output_text"
+	part.Part.Annotations = []any{}
+	part.Part.Logprobs = []any{}
+
+	partLine, err := json.Marshal(part)
+	if err != nil {
+		return nil, false, err
+	}
+
+	startEvent := []byte("event: response.output_item.added\n")
+	startResult := buildNewLine(startEvent, startLine)
+
+	partEvent := []byte("event: response.content_part.added\n")
+	partResult := buildNewLine(partEvent, partLine)
+
+	return append(startResult, partResult...), true, nil
+
+}
+
+type GeminiStartFunc struct {
+	Index  int64  `json:"-"`
+	FcID   string `json:"-"`
+	CallID string `json:"id"`
+	Name   string `json:"name"`
+}
+
+type GeminiFuncItem struct {
+	ID     string `json:"id"`
+	Type   string `json:"type"`
+	Status string `json:"status"`
+	// Gemini SSE 事件start为{}对象,OpenAI为""
+	// Gemini Delta 为String类型
+	Arguments string `json:"arguments"`
+	CallID    string `json:"call_id"`
+	Name      string `json:"name"`
+}
+
+func (g GeminiStartFunc) GeminiTo() ([]byte, bool, error) {
+	funcData, err := json.Marshal(struct {
+		Type        string         `json:"type"`
+		Item        GeminiFuncItem `json:"item"`
+		OutputIndex int64          `json:"output_index"`
+	}{
+		Type:        "response.output_item.added",
+		OutputIndex: g.Index,
+		Item: GeminiFuncItem{
+			ID:     g.FcID,
+			Type:   "function_call",
+			Status: "in_progress",
+			CallID: g.CallID,
+			Name:   g.Name,
+		},
+	})
+	if err != nil {
+		return nil, false, err
+	}
+
+	event := []byte("event: response.output_item.added\n")
+	funcLine := buildNewLine(event, funcData)
+	return funcLine, true, nil
+}
+
+type GeminiDeltaText struct {
+	ItemID string `json:"-"`
+	Index  int64  `json:"-"`
+	Text   string `json:"text"`
+}
+
+type ToOpenaiTextDelta struct {
+	Type         string `json:"type"`
+	ContentIndex int64  `json:"content_index"`
+	Delta        string `json:"delta"`
+	ItemId       string `json:"item_id"`
+	Logprobs     []any  `json:"logprobs"`
+	OutputIndex  int64  `json:"output_index"`
+}
+
+func (g GeminiDeltaText) GeminiTo() ([]byte, bool, error) {
+	textLine, err := json.Marshal(ToOpenaiTextDelta{
+		Type:        "response.output_text.delta",
+		Delta:       g.Text,
+		ItemId:      g.ItemID,
+		Logprobs:    []any{},
+		OutputIndex: g.Index,
+	})
+
+	if err != nil {
+		return nil, false, err
+	}
+	event := []byte("event: response.output_text.delta\n")
+	return buildNewLine(event, textLine), true, nil
+}
+
+type GeminiDeltaFunc struct {
+	Index     int64  `json:"-"`
+	ItemID    string `json:"-"`
+	Arguments string `json:"arguments"`
+}
+
+type ToOpenaiFuncDelta struct {
+	Type        string `json:"type"`
+	Delta       string `json:"delta"`
+	ItemId      string `json:"item_id"`
+	OutputIndex int64  `json:"output_index"`
+}
+
+func (g GeminiDeltaFunc) GeminiTo() ([]byte, bool, error) {
+	funcLine, err := json.Marshal(ToOpenaiFuncDelta{
+		Type:        "response.function_call_arguments.delta",
+		Delta:       g.Arguments,
+		ItemId:      g.ItemID,
+		OutputIndex: g.Index,
+	})
+	if err != nil {
+		return nil, false, err
+	}
+
+	event := []byte("event: response.function_call_arguments.delta\n")
+	return buildNewLine(event, funcLine), true, nil
+}
+
+// ===========================
+
+type GeminiDoneText struct {
+	Type         string `json:"type"`
+	ContentIndex int64  `json:"content_index"`
+	ItemId       string `json:"item_id"`
+	Logprobs     []any  `json:"logprobs"`
+	OutputIndex  int64  `json:"output_index"`
+
+	// Text字段若要补发,就从增量严格补发,不要给空值,
+	// 部分前端(OpenWebui) (视所使用前端而定)
+	// 会从Done事件直接提取Text 并覆盖增量记录,导致前端幽灵显式
+	Text string `json:"text"`
+}
+
+type SnapItem struct {
+	ID      string        `json:"id"`
+	Type    string        `json:"type"`
+	Status  string        `json:"status"`
+	Content []SnapContent `json:"content"`
+	Phase   string        `json:"phase"`
+	Role    string        `json:"role"`
+}
+
+type SnapContent struct {
+	Type        string `json:"type"`
+	Annotations []any  `json:"annotations"`
+	Logprobs    []any  `json:"logprobs"`
+	Text        string `json:"text"`
+}
+
+type GeminiTextItemDone struct {
+	Type        string   `json:"type"`
+	Item        SnapItem `json:"item"`
+	OutputIndex int64    `json:"output_index"`
+}
+
+type GeminiTextStop struct {
+	Index  int64
+	ItemID string
+	Text   string
+}
+
+func (g GeminiTextStop) GeminiTo() ([]byte, bool, error) {
+	textData, err := json.Marshal(GeminiDoneText{
+		Type:        "response.output_text.done",
+		ItemId:      g.ItemID,
+		Logprobs:    []any{},
+		Text:        g.Text,
+		OutputIndex: g.Index,
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	textEvent := []byte("event: response.output_text.done\n")
+	textLine := buildNewLine(textEvent, textData)
+
+	partDone := GeminiTextPart{
+		Type:        "response.content_part.done",
+		ItemId:      g.ItemID,
+		OutputIndex: g.Index,
+	}
+	partDone.Part.Type = "output_text"
+	partDone.Part.Text = g.Text
+	partDone.Part.Annotations = []any{}
+	partDone.Part.Logprobs = []any{}
+
+	partData, err := json.Marshal(partDone)
+	if err != nil {
+		return nil, false, err
+	}
+
+	partEvent := []byte("event: response.content_part.done\n")
+	partLine := buildNewLine(partEvent, partData)
+
+	itemData, err := json.Marshal(GeminiTextItemDone{
+		Type:        "response.output_item.done",
+		OutputIndex: g.Index,
+		Item: SnapItem{
+			ID:     g.ItemID,
+			Type:   "message",
+			Status: "completed",
+			Phase:  "final_answer",
+			Role:   "assistant",
+			Content: []SnapContent{
+				{
+					Type:        "output_text",
+					Annotations: []any{},
+					Logprobs:    []any{},
+					Text:        g.Text,
+				},
+			},
+		},
+	})
+
+	if err != nil {
+		return nil, false, err
+	}
+
+	itemEvent := []byte("event: response.output_item.done\n")
+	itemLine := buildNewLine(itemEvent, itemData)
+
+	return slices.Concat(textLine, partLine, itemLine), true, nil
+}
+
+type GeminiFuncArgumentsDone struct {
+	Type        string `json:"type"`
+	Arguments   string `json:"arguments"`
+	ItemID      string `json:"item_id"`
+	OutputIndex int64  `json:"output_index"`
+}
+
+type GeminiFuncItemDone struct {
+	Type      string `json:"type"`
+	ID        string `json:"id"`
+	Status    string `json:"status"`
+	Arguments string `json:"arguments"`
+	CallID    string `json:"call_id"`
+	Name      string `json:"name"`
+}
+
+type GeminiFuncStop struct {
+	Type        string             `json:"type"`
+	Item        GeminiFuncItemDone `json:"item"`
+	OutputIndex int64              `json:"output_index"`
+}
+
+func (g GeminiFuncStop) GeminiTo() ([]byte, bool, error) {
+	g.Item.Type = "function_call"
+	g.Item.Status = "completed"
+
+	g.Type = "response.output_item.done"
+
+	doneData, err := json.Marshal(g)
+	if err != nil {
+		return nil, false, err
+	}
+
+	itemDoneEvent := []byte("event: response.output_item.done\n")
+	itemDoneLine := buildNewLine(itemDoneEvent, doneData)
+
+	argsDoneData, err := json.Marshal(GeminiFuncArgumentsDone{
+		Type:        "response.function_call_arguments.done",
+		Arguments:   g.Item.Arguments,
+		ItemID:      g.Item.ID,
+		OutputIndex: g.OutputIndex,
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	argsDoneEvent := []byte("event: response.function_call_arguments.done\n")
+	argsDoneLine := buildNewLine(argsDoneEvent, argsDoneData)
+
+	return append(argsDoneLine, itemDoneLine...), true, nil
+}
+
+type GeminiInteraction struct {
+	ID      string      `json:"id"`
+	Usage   GeminiUsage `json:"usage"`
+	Model   string      `json:"model"`
+	Created int64       `json:"created_at"`
+}
+
+// 此处GeminiUsage借用nonStream struct 的反序列化钩子实现别名和映射,详细逻辑查看nonStream 实现
+
+type GeminiComplete struct {
+	Interaction GeminiInteraction `json:"interaction"`
+	EventType   string            `json:"event_type"`
+}
+
+func (g GeminiComplete) MarshalJSONTo(enc *jsontext.Encoder) error {
+	var response struct {
+		Type     string            `json:"type"`
+		Response GeminiInteraction `json:"response"`
+	}
+
+	response.Type = "response.completed"
+	response.Response = g.Interaction
+	response.Response.Created = time.Now().Unix()
+
+	return json.MarshalEncode(enc, response)
+
+}
+
+func (g GeminiComplete) GeminiTo() ([]byte, bool, error) {
+	completedData, err := json.Marshal(g)
+	if err != nil {
+		return nil, false, err
+	}
+	event := []byte("event: response.completed\n")
+	return buildNewLine(event, completedData), true, nil
+}

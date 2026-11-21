@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"maps"
 	"reflect"
+	"slices"
 	"time"
 )
 
@@ -60,7 +61,11 @@ func (t *ToolsCore) GetLocalTool(name provider.Name) ([]map[string]jsontext.Valu
 	case provider.Openai:
 		tools = t.localFunc[provider.Openai]
 	case provider.Gemini:
-		tools = t.localFunc[provider.Gemini]
+		tools = slices.Clone(t.localFunc[provider.Gemini])
+		tools = append(tools, map[string]jsontext.Value{
+			"type":         jsontext.Value(`"google_search"`),
+			"search_types": jsontext.Value(`["web_search"]`),
+		})
 
 	default:
 		tools = t.localFunc[provider.Openai]

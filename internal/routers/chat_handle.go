@@ -3,7 +3,6 @@ package routers
 import (
 	"go-ai-gateway/internal/appcontext"
 	"go-ai-gateway/internal/exceptions"
-	"go-ai-gateway/internal/provider"
 	"go-ai-gateway/internal/routers/buildbody"
 	"go-ai-gateway/internal/schemas"
 	"go-ai-gateway/internal/services/chatflow"
@@ -12,7 +11,7 @@ import (
 	"net/http"
 )
 
-func OpenaiChat(appCtx *appcontext.AppCtx) http.Handler {
+func ChatHandler(appCtx *appcontext.AppCtx, buildBodyHandler buildbody.BodyBuilder) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			_ = r.Body.Close()
@@ -20,7 +19,7 @@ func OpenaiChat(appCtx *appcontext.AppCtx) http.Handler {
 
 		webuiCtx := schemas.BuildWebUICtx(r)
 
-		dto, err := buildbody.BuildOpenaiBody(appCtx, r.Body, webuiCtx, r.Context())
+		dto, err := buildBodyHandler(appCtx, r.Body, webuiCtx, r.Context())
 		if err != nil {
 			(&exceptions.GatewayError{
 				Message:    err.Error(),
@@ -34,7 +33,7 @@ func OpenaiChat(appCtx *appcontext.AppCtx) http.Handler {
 		if err != nil {
 			slog.Error("ChatFlow 初始化失败",
 				"error", err,
-				"provider", provider.Openai,
+				"provider", dto.Provider,
 			)
 			(&exceptions.GatewayError{
 				Message:    err.Error(),
@@ -48,7 +47,7 @@ func OpenaiChat(appCtx *appcontext.AppCtx) http.Handler {
 		if err != nil {
 			slog.Error("ChatFlow Run Error",
 				"error", err,
-				"provider", provider.Openai)
+				"provider", dto.Provider)
 
 			(&exceptions.GatewayError{
 				Message:    err.Error(),
@@ -65,8 +64,9 @@ func OpenaiChat(appCtx *appcontext.AppCtx) http.Handler {
 		w.Header().Set("Content-Type", flowResp.ContentType)
 
 		_, err = io.Copy(w, flowResp.Body)
+
 		if err != nil {
-			slog.Error("io.Copy Error", "error", err, "provider", provider.Openai)
+			slog.Error("io.Copy Error", "error", err, "provider", dto.Provider)
 		}
 	})
 }

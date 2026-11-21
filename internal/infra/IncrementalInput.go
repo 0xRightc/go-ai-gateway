@@ -1,6 +1,8 @@
 package infra
 
-import "slices"
+import (
+	"slices"
+)
 
 func ExtractIncrementalInput(input []map[string]any) []map[string]any {
 	start := len(input)
