@@ -2,7 +2,7 @@ package servicesCache
 
 import (
 	"fmt"
-	"go-ai-gateway/internal/schemas"
+	"go-ai-gateway/internal/services/toolcalls"
 	"log/slog"
 	"sync"
 	"time"
@@ -21,7 +21,7 @@ func clearExpiredToolCache() {
 		}
 	}()
 	toolCache.toolCache.Range(func(key, value any) bool {
-		state, ok := value.(schemas.ToolCallState)
+		state, ok := value.(toolcalls.ToolCallState)
 		if !ok {
 			slog.Error("toolCache 存入错误类型", "type", fmt.Sprintf("%T", value))
 			toolCache.toolCache.Delete(key)
@@ -47,18 +47,18 @@ func StartClearUpToolCache() {
 	}
 }
 
-func SetToolCache(state schemas.ToolCallState) {
+func SetToolCache(state toolcalls.ToolCallState) {
 	state.ExpiresAt = time.Now().Add(360 * time.Second)
 	toolCache.toolCache.Store(state.MessageID, state)
 }
 
-func GetToolCache(parentID string) *schemas.ToolCallState {
+func GetToolCache(parentID string) *toolcalls.ToolCallState {
 	value, ok := toolCache.toolCache.LoadAndDelete(parentID)
 	if !ok {
 		return nil
 	}
 
-	state, ok := value.(schemas.ToolCallState)
+	state, ok := value.(toolcalls.ToolCallState)
 	if !ok {
 		slog.Error("toolCache 存入错误类型", "type", fmt.Sprintf("%T", value))
 		return nil

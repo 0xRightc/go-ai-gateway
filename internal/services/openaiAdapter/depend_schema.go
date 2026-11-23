@@ -38,35 +38,6 @@ func (e OpenaiFailedError) Error() string {
 	)
 }
 
-type OpenaiSSEAdded struct {
-	Type string `json:"type"`
-	Item struct {
-		Id   string `json:"id"`
-		Type string `json:"type"`
-
-		CallID string `json:"call_id"`
-		Name   string `json:"name"`
-	} `json:"item"`
-
-	OutputIndex int `json:"output_index"`
-}
-
-type OpenaiDelta struct {
-	Type        string `json:"type"`
-	Delta       string `json:"delta"`
-	ItemID      string `json:"item_id"`
-	OutputIndex int    `json:"output_index"`
-	Sequence    int    `json:"sequence_number"`
-}
-
-type OpenaiFuncDone struct {
-	Type        string         `json:"type"`
-	Arguments   jsontext.Value `json:"arguments"`
-	ItemID      string         `json:"item_id"`
-	OutputIndex int            `json:"output_index"`
-	Sequence    int            `json:"sequence_number"`
-}
-
 type OpenaiItemDone struct {
 	Type string `json:"type"`
 	Item struct {

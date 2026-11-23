@@ -3,7 +3,6 @@ package openaiAdapter
 import (
 	"bytes"
 	"cmp"
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"go-ai-gateway/internal/appcontext"
@@ -11,13 +10,13 @@ import (
 	"go-ai-gateway/internal/provider"
 	"go-ai-gateway/internal/schemas"
 	"go-ai-gateway/internal/services/sse"
+	"go-ai-gateway/internal/services/toolcalls"
 	"go-ai-gateway/internal/servicesCache"
-	"log/slog"
 	"slices"
 )
 
 type OpenAIAdapter struct {
-	schemas.ToolCollector
+	toolcalls.ToolCallState
 	dto    schemas.Request
 	appCtx *appcontext.AppCtx
 
@@ -42,96 +41,13 @@ func NewAdapter(dto schemas.Request, appCtx *appcontext.AppCtx) (*OpenAIAdapter,
 	return adapter, nil
 }
 
-func (adapter *OpenAIAdapter) parseSSEFuncDelta(line []byte) (bool, error) {
-	// parseSSEFuncDelta 增量收集 Function Call 参数。
-	// OpenAI 的最终参数以done完整事件为准，此处不作为参数提取的权威来源。
-	// 保留增量收集机制，用于验证并复用 Gemini、Claude 等 Provider 的流式参数处理逻辑。
-	delta, err := sse.ParseSSEEvent[OpenaiDelta](line)
-	if err != nil {
-		return false, err
-	}
-
-	index := slices.IndexFunc(adapter.Local, func(tool schemas.CollectTool) bool {
-		return tool.Index == delta.OutputIndex
-	})
-
-	if index == -1 {
-		return false, nil
-	}
-
-	tool := &adapter.Local[index]
-	tool.ArgsJSON = append(tool.ArgsJSON, delta.Delta...)
-
-	return true, nil
-}
-
-func (adapter *OpenAIAdapter) parseSSEDone(line []byte) (bool, error) {
-	// 本着既然收集不能浪费得原则，虽然大概率在openAI下，增量args永远用不上，但是这里防一手
-	doneDto, err := sse.ParseSSEEvent[OpenaiFuncDone](line)
-	if err != nil {
-		return false, err
-	}
-
-	index := slices.IndexFunc(adapter.Local, func(tool schemas.CollectTool) bool {
-		return tool.Index == doneDto.OutputIndex
-	})
-
-	if index == -1 {
-		return false, nil
-	}
-
-	var funcArgs jsontext.Value
-
-	if doneDto.Arguments.IsValid() {
-		raw, err := jsontext.AppendUnquote(nil, doneDto.Arguments)
-		if err != nil {
-			slog.Error("parse SSE JSON fail AppendUnquote", "provider", adapter.dto.Provider, "err", err)
-
-		} else {
-			funcArgs = raw
-		}
-	}
-
-	tool := &adapter.Local[index]
-	if !funcArgs.IsValid() {
-		slog.Error("funcArgs JSON fail", "provider", adapter.dto.Provider, "data", string(funcArgs))
-		if !tool.ArgsJSON.IsValid() {
-			return false, fmt.Errorf("invalid json format")
-		}
-		funcArgs = tool.ArgsJSON
-	}
-
-	tool.ArgsJSON = funcArgs
-
-	return true, nil
-}
-
-func (adapter *OpenAIAdapter) parseItemDone(line []byte) (bool, error) {
-	doneDto, err := sse.ParseSSEEvent[OpenaiItemDone](line)
-	if err != nil {
-		return false, err
-	}
-
-	if doneDto.Item.Type != "function_call" {
-		return false, nil
-	}
-
-	if !slices.ContainsFunc(adapter.Local, func(tool schemas.CollectTool) bool {
-		return tool.Index == doneDto.OutputIndex
-	}) {
-		return false, nil
-	}
-
-	return true, nil
-}
-
 func (adapter *OpenAIAdapter) GetHoldStatus() schemas.HoldStatus {
 	return adapter.HoldData
 }
 
 func (adapter *OpenAIAdapter) GetNextFuncReq() (schemas.Request, error) {
 	adapter.appCtx.ToolCore.ExecuteFunc(
-		(*schemas.ToolCallState)(&adapter.ToolCollector),
+		&adapter.ToolCallState,
 		adapter.dto.ReqCtx,
 		adapter.dto.WebUIHeaders,
 	)
@@ -140,13 +56,13 @@ func (adapter *OpenAIAdapter) GetNextFuncReq() (schemas.Request, error) {
 	// 此为作者个人喜好,别问为什么排序
 	resultSort := slices.SortedFunc(
 		slices.Values(adapter.Local),
-		func(a, b schemas.CollectTool) int {
+		func(a, b toolcalls.CollectTool) int {
 			return cmp.Compare(a.Index, b.Index)
 		})
 
 	if adapter.HoldData.Mode == schemas.HoldCache {
 		adapter.Local = resultSort
-		servicesCache.SetToolCache(schemas.ToolCallState(adapter.ToolCollector))
+		servicesCache.SetToolCache(adapter.ToolCallState)
 		return schemas.Request{}, nil
 	}
 
@@ -252,7 +168,7 @@ func (adapter *OpenAIAdapter) parseCompleted(line []byte) error {
 			if item.Type != "function_call" {
 				return false
 			}
-			return slices.ContainsFunc(adapter.Local, func(tool schemas.CollectTool) bool {
+			return slices.ContainsFunc(adapter.Local, func(tool toolcalls.CollectTool) bool {
 				return tool.FcID == item.ID
 			})
 		})
@@ -349,36 +265,13 @@ func (adapter *OpenAIAdapter) InterceptEvent(line []byte) (bool, error) {
 		return adapter.CollectAdd(line)
 
 	case "response.function_call_arguments.delta":
-		ok, err := adapter.parseSSEFuncDelta(line)
-		if err != nil {
-			return false, err
-		}
-		if !ok {
-			return false, nil
-		}
-
-		return true, nil
+		return adapter.CollectDelta(line)
 
 	case "response.function_call_arguments.done":
-		ok, err := adapter.parseSSEDone(line)
-		if err != nil {
-			return false, err
-		}
-		if !ok {
-			return false, nil
-		}
-
-		return true, nil
+		return adapter.CollectArgumentsDone(line, provider.Openai)
 
 	case "response.output_item.done":
-		ok, err := adapter.parseItemDone(line)
-		if err != nil {
-			return false, err
-		}
-		if !ok {
-			return false, nil
-		}
-		return true, nil
+		return adapter.IsLocalItemDone(line)
 
 	case "response.completed":
 		err := adapter.parseCompleted(line)
