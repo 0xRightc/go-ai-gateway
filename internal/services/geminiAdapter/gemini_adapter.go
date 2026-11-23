@@ -68,5 +68,8 @@ func (g *GeminiAdapter) InterceptEvent(line []byte) (bool, error) {
 }
 
 func (g *GeminiAdapter) ReState() {
-	g.ToolState = schemas.ToolCallState{}
+	g.HoldData = schemas.HoldStatus{}
+
+	g.Local = nil
+	g.Remote = nil
 }

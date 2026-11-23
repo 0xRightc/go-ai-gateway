@@ -21,18 +21,15 @@ type OpenAIAdapter struct {
 	dto    schemas.Request
 	appCtx *appcontext.AppCtx
 
-	ToolState    schemas.ToolCallState
 	CompletedDto OpenaiCompleted
 	HoldData     schemas.HoldStatus
 }
 
 func NewAdapter(dto schemas.Request, appCtx *appcontext.AppCtx) (*OpenAIAdapter, error) {
 	adapter := &OpenAIAdapter{
-		dto:    dto,
-		appCtx: appCtx,
-		ToolState: schemas.ToolCallState{
-			MessageID: dto.WebUIHeaders.MessageID,
-		},
+		dto:       dto,
+		appCtx:    appCtx,
+		MessageID: dto.WebUIHeaders.MessageID,
 	}
 
 	localFuncList, err := appCtx.ToolCore.GetLocalToolList(provider.Openai)
@@ -54,7 +51,7 @@ func (adapter *OpenAIAdapter) parseSSEFuncDelta(line []byte) (bool, error) {
 		return false, err
 	}
 
-	index := slices.IndexFunc(adapter.ToolState.Local, func(tool schemas.CollectTool) bool {
+	index := slices.IndexFunc(adapter.Local, func(tool schemas.CollectTool) bool {
 		return tool.Index == delta.OutputIndex
 	})
 
@@ -62,7 +59,7 @@ func (adapter *OpenAIAdapter) parseSSEFuncDelta(line []byte) (bool, error) {
 		return false, nil
 	}
 
-	tool := &adapter.ToolState.Local[index]
+	tool := &adapter.Local[index]
 	tool.ArgsJSON = append(tool.ArgsJSON, delta.Delta...)
 
 	return true, nil
@@ -75,7 +72,7 @@ func (adapter *OpenAIAdapter) parseSSEDone(line []byte) (bool, error) {
 		return false, err
 	}
 
-	index := slices.IndexFunc(adapter.ToolState.Local, func(tool schemas.CollectTool) bool {
+	index := slices.IndexFunc(adapter.Local, func(tool schemas.CollectTool) bool {
 		return tool.Index == doneDto.OutputIndex
 	})
 
@@ -95,7 +92,7 @@ func (adapter *OpenAIAdapter) parseSSEDone(line []byte) (bool, error) {
 		}
 	}
 
-	tool := &adapter.ToolState.Local[index]
+	tool := &adapter.Local[index]
 	if !funcArgs.IsValid() {
 		slog.Error("funcArgs JSON fail", "provider", adapter.dto.Provider, "data", string(funcArgs))
 		if !tool.ArgsJSON.IsValid() {
@@ -119,7 +116,7 @@ func (adapter *OpenAIAdapter) parseItemDone(line []byte) (bool, error) {
 		return false, nil
 	}
 
-	if !slices.ContainsFunc(adapter.ToolState.Local, func(tool schemas.CollectTool) bool {
+	if !slices.ContainsFunc(adapter.Local, func(tool schemas.CollectTool) bool {
 		return tool.Index == doneDto.OutputIndex
 	}) {
 		return false, nil
@@ -134,7 +131,7 @@ func (adapter *OpenAIAdapter) GetHoldStatus() schemas.HoldStatus {
 
 func (adapter *OpenAIAdapter) GetNextFuncReq() (schemas.Request, error) {
 	adapter.appCtx.ToolCore.ExecuteFunc(
-		&adapter.ToolState,
+		(*schemas.ToolCallState)(&adapter.ToolCollector),
 		adapter.dto.ReqCtx,
 		adapter.dto.WebUIHeaders,
 	)
@@ -142,14 +139,14 @@ func (adapter *OpenAIAdapter) GetNextFuncReq() (schemas.Request, error) {
 	// openAI Responses接口,并不要求func_call_output进行按序返回
 	// 此为作者个人喜好,别问为什么排序
 	resultSort := slices.SortedFunc(
-		slices.Values(adapter.ToolState.Local),
+		slices.Values(adapter.Local),
 		func(a, b schemas.CollectTool) int {
 			return cmp.Compare(a.Index, b.Index)
 		})
 
 	if adapter.HoldData.Mode == schemas.HoldCache {
-		adapter.ToolState.Local = resultSort
-		servicesCache.SetToolCache(adapter.ToolState)
+		adapter.Local = resultSort
+		servicesCache.SetToolCache(schemas.ToolCallState(adapter.ToolCollector))
 		return schemas.Request{}, nil
 	}
 
@@ -247,15 +244,15 @@ func (adapter *OpenAIAdapter) parseCompleted(line []byte) error {
 	// 在当前设计中,并不二次使用output,所以无需clone,若后续设计进行复用,需要考虑引用问题
 	adapter.CompletedDto = baseCompleted
 
-	localAmount := len(adapter.ToolState.Local)
-	remoteAmount := len(adapter.ToolState.Remote)
+	localAmount := len(adapter.Local)
+	remoteAmount := len(adapter.Remote)
 
 	if localAmount > 0 && remoteAmount > 0 {
 		baseCompleted.Response.Output = slices.DeleteFunc(baseCompleted.Response.Output, func(item OpenaiOutputItem) bool {
 			if item.Type != "function_call" {
 				return false
 			}
-			return slices.ContainsFunc(adapter.ToolState.Local, func(tool schemas.CollectTool) bool {
+			return slices.ContainsFunc(adapter.Local, func(tool schemas.CollectTool) bool {
 				return tool.FcID == item.ID
 			})
 		})
@@ -400,5 +397,8 @@ func (adapter *OpenAIAdapter) InterceptEvent(line []byte) (bool, error) {
 func (adapter *OpenAIAdapter) ReState() {
 	adapter.HoldData = schemas.HoldStatus{}
 	adapter.CompletedDto = OpenaiCompleted{}
-	adapter.ToolState = schemas.ToolCallState{}
+
+	adapter.Local = nil
+	adapter.Remote = nil
+
 }
