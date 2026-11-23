@@ -1,4 +1,4 @@
-package streammw
+package sse
 
 import (
 	"bufio"

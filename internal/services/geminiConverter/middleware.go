@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"go-ai-gateway/internal/services/sse"
 	"io"
 )
 
@@ -52,24 +53,6 @@ func NewGeminiMiddleware() *GeminiMiddleware {
 	}
 }
 
-func parseSSEEvent[T any](line []byte) (T, error) {
-	var data T
-
-	line = bytes.TrimSpace(line)
-	if after, ok := bytes.CutPrefix(line, []byte("data:")); ok {
-		line = bytes.TrimSpace(after)
-
-		if len(line) == 0 {
-			return data, fmt.Errorf("no data")
-		}
-	}
-
-	if err := json.Unmarshal(line, &data); err != nil {
-		return data, err
-	}
-	return data, nil
-}
-
 func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
 	if len(m.CompletedEvent) != 0 {
 		after, ok := bytes.CutPrefix(line, []byte("data:"))
@@ -77,14 +60,14 @@ func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
 			return nil, false, fmt.Errorf("no data")
 		}
 
-		if bytes.Contains(bytes.TrimSpace(after), []byte("[DONE]")) {
+		if bytes.Equal(bytes.TrimSpace(after), []byte("[DONE]")) {
 			return m.CompletedEvent, true, nil
 		}
 
 		return nil, false, fmt.Errorf("SSE事件混乱,Completed后出现非Done事件, %s", string(after))
 	}
 
-	routeData, err := parseSSEEvent[dataRoute](line)
+	routeData, err := sse.ParseSSEEvent[dataRoute](line)
 	if err != nil {
 		return nil, false, err
 	}
@@ -92,7 +75,7 @@ func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
 	switch routeData.EventType {
 
 	case "error":
-		return ConverterError(line)
+		return ConverterGeminiEvent[ErrorGemini](routeData.Extra)
 
 	case "interaction.created":
 
@@ -103,7 +86,7 @@ func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
 		return ConverterGeminiEvent[GeminiUpdated](routeData.Extra)
 
 	case "step.start":
-		startData, err := parseSSEEvent[StartRoute](routeData.Extra)
+		startData, err := sse.ParseSSEEvent[StartRoute](routeData.Extra)
 		if err != nil {
 			return nil, false, err
 		}
@@ -136,7 +119,7 @@ func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
 			}
 
 			fcID := buildHexID("fc_")
-			data, err := parseSSEEvent[GeminiStartFunc](startData.Step.Extra)
+			data, err := sse.ParseSSEEvent[GeminiStartFunc](startData.Step.Extra)
 			if err != nil {
 				return nil, false, err
 			}
@@ -160,7 +143,7 @@ func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
 		}
 
 	case "step.delta":
-		deltaData, err := parseSSEEvent[DeltaRoute](routeData.Extra)
+		deltaData, err := sse.ParseSSEEvent[DeltaRoute](routeData.Extra)
 		if err != nil {
 			return nil, false, err
 		}
@@ -170,7 +153,7 @@ func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
 			return nil, false, nil
 
 		case "text":
-			textData, err := parseSSEEvent[GeminiDeltaText](deltaData.Delta.Extra)
+			textData, err := sse.ParseSSEEvent[GeminiDeltaText](deltaData.Delta.Extra)
 			if err != nil {
 				return nil, false, err
 			}
@@ -192,7 +175,7 @@ func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
 			return textData.GeminiTo()
 
 		case "arguments_delta":
-			funcData, err := parseSSEEvent[GeminiDeltaFunc](deltaData.Delta.Extra)
+			funcData, err := sse.ParseSSEEvent[GeminiDeltaFunc](deltaData.Delta.Extra)
 			if err != nil {
 				return nil, false, err
 			}

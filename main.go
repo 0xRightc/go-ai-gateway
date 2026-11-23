@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"go-ai-gateway/internal/appcontext"
 	"go-ai-gateway/internal/routers"
-	"go-ai-gateway/servicesCache"
+	"go-ai-gateway/internal/servicesCache"
 	"log/slog"
 	"net/http"
 	"time"

@@ -10,15 +10,16 @@ import (
 	"go-ai-gateway/internal/database/dbtables"
 	"go-ai-gateway/internal/provider"
 	"go-ai-gateway/internal/schemas"
-	"go-ai-gateway/servicesCache"
+	"go-ai-gateway/internal/services/sse"
+	"go-ai-gateway/internal/servicesCache"
 	"log/slog"
 	"slices"
 )
 
 type OpenAIAdapter struct {
-	dto           schemas.Request
-	appCtx        *appcontext.AppCtx
-	LocalFuncList []string
+	schemas.ToolCollector
+	dto    schemas.Request
+	appCtx *appcontext.AppCtx
 
 	ToolState    schemas.ToolCallState
 	CompletedDto OpenaiCompleted
@@ -27,9 +28,11 @@ type OpenAIAdapter struct {
 
 func NewAdapter(dto schemas.Request, appCtx *appcontext.AppCtx) (*OpenAIAdapter, error) {
 	adapter := &OpenAIAdapter{
-		dto:       dto,
-		appCtx:    appCtx,
-		ToolState: schemas.ToolCallState{},
+		dto:    dto,
+		appCtx: appCtx,
+		ToolState: schemas.ToolCallState{
+			MessageID: dto.WebUIHeaders.MessageID,
+		},
 	}
 
 	localFuncList, err := appCtx.ToolCore.GetLocalToolList(provider.Openai)
@@ -42,61 +45,11 @@ func NewAdapter(dto schemas.Request, appCtx *appcontext.AppCtx) (*OpenAIAdapter,
 	return adapter, nil
 }
 
-func parseSSEEvent[T any](line []byte) (T, error) {
-	var schema T
-
-	data := bytes.TrimSpace(bytes.TrimPrefix(line, []byte("data:")))
-	if len(data) == 0 {
-		return schema, fmt.Errorf("openAi empty data")
-	}
-
-	if err := json.Unmarshal(data, &schema); err != nil {
-		return schema, fmt.Errorf("parse SSE JSON: %w", err)
-	}
-
-	return schema, nil
-}
-
-func (adapter *OpenAIAdapter) parseSSEAdded(line []byte) (bool, error) {
-	addedDto, err := parseSSEEvent[OpenaiSSEAdded](line)
-	if err != nil {
-		return false, err
-	}
-
-	if addedDto.Item.Type != "function_call" {
-		return false, nil
-	}
-
-	if adapter.ToolState.MessageID == "" {
-		adapter.ToolState.MessageID = adapter.dto.WebUIHeaders.MessageID
-	}
-
-	if !slices.Contains(adapter.LocalFuncList, addedDto.Item.Name) {
-		adapter.ToolState.Remote = append(adapter.ToolState.Remote, schemas.CollectTool{
-			Index:  addedDto.OutputIndex,
-			FcID:   addedDto.Item.Id,
-			CallID: addedDto.Item.CallID,
-			Name:   addedDto.Item.Name,
-		})
-
-		return false, nil
-	}
-
-	adapter.ToolState.Local = append(adapter.ToolState.Local, schemas.CollectTool{
-		Index:  addedDto.OutputIndex,
-		FcID:   addedDto.Item.Id,
-		CallID: addedDto.Item.CallID,
-		Name:   addedDto.Item.Name,
-	})
-
-	return true, nil
-}
-
 func (adapter *OpenAIAdapter) parseSSEFuncDelta(line []byte) (bool, error) {
 	// parseSSEFuncDelta 增量收集 Function Call 参数。
 	// OpenAI 的最终参数以done完整事件为准，此处不作为参数提取的权威来源。
 	// 保留增量收集机制，用于验证并复用 Gemini、Claude 等 Provider 的流式参数处理逻辑。
-	delta, err := parseSSEEvent[OpenaiDelta](line)
+	delta, err := sse.ParseSSEEvent[OpenaiDelta](line)
 	if err != nil {
 		return false, err
 	}
@@ -117,7 +70,7 @@ func (adapter *OpenAIAdapter) parseSSEFuncDelta(line []byte) (bool, error) {
 
 func (adapter *OpenAIAdapter) parseSSEDone(line []byte) (bool, error) {
 	// 本着既然收集不能浪费得原则，虽然大概率在openAI下，增量args永远用不上，但是这里防一手
-	doneDto, err := parseSSEEvent[OpenaiFuncDone](line)
+	doneDto, err := sse.ParseSSEEvent[OpenaiFuncDone](line)
 	if err != nil {
 		return false, err
 	}
@@ -157,7 +110,7 @@ func (adapter *OpenAIAdapter) parseSSEDone(line []byte) (bool, error) {
 }
 
 func (adapter *OpenAIAdapter) parseItemDone(line []byte) (bool, error) {
-	doneDto, err := parseSSEEvent[OpenaiItemDone](line)
+	doneDto, err := sse.ParseSSEEvent[OpenaiItemDone](line)
 	if err != nil {
 		return false, err
 	}
@@ -286,7 +239,7 @@ func (adapter *OpenAIAdapter) GetPersistData() dbtables.PersistData {
 }
 
 func (adapter *OpenAIAdapter) parseCompleted(line []byte) error {
-	baseCompleted, err := parseSSEEvent[OpenaiCompleted](line)
+	baseCompleted, err := sse.ParseSSEEvent[OpenaiCompleted](line)
 	if err != nil {
 		return err
 	}
@@ -375,37 +328,28 @@ func (adapter *OpenAIAdapter) InterceptEvent(line []byte) (bool, error) {
 		return false, nil
 	}
 
-	SSERoute, err := parseSSEEvent[OpenaiEventRoute](line)
+	SSERoute, err := sse.ParseSSEEvent[OpenaiEventRoute](line)
 	if err != nil {
 		return false, err
 	}
 
 	switch SSERoute.EventType {
 	case "error":
-		ErrDto, err := parseSSEEvent[OpenaiSSEError](line)
+		ErrDto, err := sse.ParseSSEEvent[OpenaiSSEError](line)
 		if err != nil {
 			return false, err
 		}
 		return false, ErrDto
 
 	case "response.failed":
-		ErrDto, err := parseSSEEvent[OpenaiFailedError](line)
+		ErrDto, err := sse.ParseSSEEvent[OpenaiFailedError](line)
 		if err != nil {
 			return false, err
 		}
 		return false, ErrDto
 
 	case "response.output_item.added":
-		ok, err := adapter.parseSSEAdded(line)
-		if err != nil {
-			return false, err
-		}
-
-		if !ok {
-			return false, nil
-		}
-
-		return true, nil
+		return adapter.CollectAdd(line)
 
 	case "response.function_call_arguments.delta":
 		ok, err := adapter.parseSSEFuncDelta(line)

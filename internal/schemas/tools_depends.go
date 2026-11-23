@@ -2,6 +2,9 @@ package schemas
 
 import (
 	"encoding/json"
+	"fmt"
+	"go-ai-gateway/internal/services/sse"
+	"slices"
 	"time"
 )
 
@@ -21,9 +24,45 @@ type CollectTool struct {
 
 type ToolCallState struct {
 	// MessageID 为OpenWebui 带入得messageID
-	MessageID string
-	ExpiresAt time.Time
+	MessageID     string
+	LocalFuncList []string
+	ExpiresAt     time.Time
 
 	Remote []CollectTool
 	Local  []CollectTool
+}
+
+type ToolCollector ToolCallState
+
+func (t *ToolCollector) CollectAdd(line []byte) (bool, error) {
+	addedData, err := sse.ParseSSEEvent[ResponseOutputItemAdded](line)
+	if err != nil {
+		return false, err
+	}
+
+	if addedData.Item.Type != "function_call" {
+		return false, nil
+	}
+
+	if addedData.Item.Id == "" ||
+		addedData.Item.Name == "" ||
+		addedData.Item.CallID == "" {
+		return false, fmt.Errorf("tool item empty, item: %v", addedData)
+	}
+
+	tool := CollectTool{
+		Index:  addedData.OutputIndex,
+		FcID:   addedData.Item.Id,
+		Name:   addedData.Item.Name,
+		CallID: addedData.Item.CallID,
+	}
+
+	if !slices.Contains(t.LocalFuncList, addedData.Item.Name) {
+		t.Remote = append(t.Remote, tool)
+		return false, nil
+	}
+
+	t.Local = append(t.Local, tool)
+
+	return true, nil
 }

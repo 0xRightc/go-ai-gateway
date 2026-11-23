@@ -3,7 +3,7 @@ package geminiConverter
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"fmt"
+	"go-ai-gateway/internal/services/sse"
 	"slices"
 	"time"
 )
@@ -32,7 +32,7 @@ type GeminiToResponses interface {
 }
 
 func ConverterGeminiEvent[T GeminiToResponses](line []byte) ([]byte, bool, error) {
-	data, err := parseSSEEvent[T](line)
+	data, err := sse.ParseSSEEvent[T](line)
 	if err != nil {
 		return nil, false, err
 	}
@@ -47,16 +47,36 @@ type ErrorGemini struct {
 	} `json:"error"`
 }
 
-func ConverterError(line []byte) ([]byte, bool, error) {
-	errData, err := parseSSEEvent[ErrorGemini](line)
-	if err != nil {
-		return nil, false, fmt.Errorf(
-			"GeminiMiddleware  route 'error' Unmarshal err: %w, rawLine: %s", err, string(line))
-	}
-
-	return nil, false, fmt.Errorf(
-		"GeminiSSE error_message: %s, error_code: %s", errData.Error.Message, errData.Error.Code)
+type ErrorToOpenAI struct {
+	Type    string  `json:"type"`
+	Code    string  `json:"code"`
+	Message string  `json:"message"`
+	Params  *string `json:"params"`
 }
+
+func (g ErrorGemini) GeminiTo() ([]byte, bool, error) {
+	errData, err := json.Marshal(ErrorToOpenAI{
+		Type:    "error",
+		Code:    g.Error.Code,
+		Message: g.Error.Message,
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	event := []byte("event: error\n")
+	return buildNewLine(event, errData), true, nil
+}
+
+//func ConverterError(line []byte) ([]byte, bool, error) {
+//	errData, err := parseSSEEvent[ErrorGemini](line)
+//	if err != nil {
+//		return nil, false, fmt.Errorf(
+//			"GeminiMiddleware  route 'error' Unmarshal err: %w, rawLine: %s", err, string(line))
+//	}
+//
+//	return nil, false, fmt.Errorf(
+//		"GeminiSSE error_message: %s, error_code: %s", errData.Error.Message, errData.Error.Code)
+//}
 
 type GeminiCreated struct {
 	Interaction struct {

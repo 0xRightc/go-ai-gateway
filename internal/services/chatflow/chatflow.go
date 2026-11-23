@@ -33,12 +33,12 @@ type FlowResponse struct {
 }
 
 type ChatFlow struct {
-	appCtx  *appcontext.AppCtx
-	client  *apiclient.APIClient
-	ctx     context.Context
-	dto     schemas.Request
-	runner  providerRunner.RunnerFunc
-	adapter services.Adapter
+	appCtx    *appcontext.AppCtx
+	client    *apiclient.APIClient
+	ctx       context.Context
+	dto       schemas.Request
+	transFrom providerRunner.ResponseTransform
+	adapter   services.Adapter
 
 	stepDone bool
 	flowStep chatFlowStep
@@ -53,12 +53,12 @@ func NewChatFlow(appCtx *appcontext.AppCtx, ctx context.Context, dto schemas.Req
 		flowStep: initStep,
 	}
 
-	runner, ok := providerRunner.RunnerMapping[dto.Provider]
+	transFrom, ok := providerRunner.TransformMapping[dto.Provider]
 	if !ok {
 		return nil, fmt.Errorf("providerRunner 发生穿透, 未知provider: %s", dto.Provider)
 	}
 
-	cf.runner = runner
+	cf.transFrom = transFrom
 
 	adapter, ok := services.AdapterMapping[dto.Provider]
 	if !ok {
@@ -194,7 +194,7 @@ func (cf *ChatFlow) chatFlowStep(resp iter.Seq2[[]byte, error]) iter.Seq2[[]byte
 
 					cf.dto = nextReq
 
-					resp = cf.runner(cf.appCtx, nextReq)
+					resp = providerRunner.RunnerHandler(cf.transFrom, cf.appCtx, nextReq)
 					cf.flowStep = initStep
 
 				case schemas.HoldCache:
@@ -245,7 +245,7 @@ func (cf *ChatFlow) Run() (FlowResponse, error) {
 		ContentType: "application/json",
 	}
 
-	resp := cf.runner(cf.appCtx, cf.dto)
+	resp := providerRunner.RunnerHandler(cf.transFrom, cf.appCtx, cf.dto)
 
 	if cf.dto.IsTask && cf.dto.Stream {
 		slog.Error("utility Task任务流式穿透,网关业务逻辑代码错误", "provider", cf.dto.Provider)

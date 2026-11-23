@@ -4,7 +4,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
-	"go-ai-gateway/servicesCache"
+	"go-ai-gateway/internal/servicesCache"
 	"slices"
 )
 

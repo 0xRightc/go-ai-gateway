@@ -2,7 +2,7 @@ package buildbody
 
 import (
 	"fmt"
-	"go-ai-gateway/servicesCache"
+	"go-ai-gateway/internal/servicesCache"
 	"slices"
 )
 
