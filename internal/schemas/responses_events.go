@@ -35,6 +35,40 @@ type ResponseItemDone struct {
 	Type string `json:"type"`
 	Item struct {
 		Type string `json:"type"`
-	}
+	} `json:"item"`
 	OutputIndex int `json:"output_index"`
+}
+
+type ResponseMetrics struct {
+	RespID    string `json:"id"`
+	CreatedAt int64  `json:"created_at"`
+	Model     string `json:"model"`
+	Usage     struct {
+		InputTokens  int64          `json:"input_tokens"`
+		OutputTokens int64          `json:"output_tokens"`
+		TotalTokens  int64          `json:"total_tokens"`
+		ExtraUsage   jsontext.Value `json:",embed"`
+	} `json:"usage"`
+}
+
+// OpenaiOutputItem 表示 OpenAI Responses 协议中的输出项。
+type OpenaiOutputItem struct {
+	Type string `json:"type"`
+	ID   string `json:"id"`
+
+	Extra jsontext.Value `json:",embed"`
+}
+
+// OpenaiCompleted 表示 OpenAI Responses 协议的完成事件。
+// 同时适用于返回兼容 Responses 结构的其他 Provider。
+
+type ResponseCompleted struct {
+	Type     string `json:"type"`
+	Response struct {
+		ResponseMetrics
+		Output []OpenaiOutputItem `json:"output,omitzero"`
+		Extra  jsontext.Value     `json:",embed"`
+	} `json:"response"`
+
+	Extra jsontext.Value `json:",embed"`
 }

@@ -164,7 +164,7 @@ func BuildGeminiBody(
 		WebUIHeaders: webuiCtx,
 	}
 
-	if webuiCtx.IsTask == "" {
+	if webuiCtx.IsTask != "" {
 		newDto.Stream = false
 		newDto.InteractionID = nil
 
@@ -204,7 +204,6 @@ func BuildGeminiBody(
 	}
 
 	requestDto.Body = bodyBytes
-
 	return requestDto, nil
 
 }

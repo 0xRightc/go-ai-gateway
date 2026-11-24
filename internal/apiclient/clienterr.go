@@ -85,7 +85,16 @@ func (c *APIClient) handleUpstreamError(
 
 	var upstreamErr providerError
 
-	err := json.NewDecoder(body).Decode(&upstreamErr)
+	raw, err := io.ReadAll(body)
+	if err != nil {
+		return false, err
+	}
+
+	fmt.Printf("UpstreamError Body: %q\n", raw)
+
+	err = json.Unmarshal(raw, &upstreamErr)
+
+	//err := json.NewDecoder(body).Decode(&upstreamErr)
 	if err != nil {
 		return false, &exceptions.GatewayError{
 			Message:    "Failed to decode upstream error: " + err.Error(),

@@ -20,7 +20,7 @@ type OpenAIAdapter struct {
 	dto    schemas.Request
 	appCtx *appcontext.AppCtx
 
-	CompletedDto OpenaiCompleted
+	CompletedDto schemas.ResponseCompleted
 	HoldData     schemas.HoldStatus
 }
 
@@ -119,44 +119,27 @@ func (adapter *OpenAIAdapter) GetNextFuncReq() (schemas.Request, error) {
 }
 
 func (adapter *OpenAIAdapter) GetPersistData() dbtables.PersistData {
+	var parameters map[string]any
 
-	webuiHeader := adapter.dto.WebUIHeaders
-	response := adapter.CompletedDto.Response
-
-	persistData := dbtables.PersistData{
-		Usage: &dbtables.UserUsage{
-			UserID:       webuiHeader.UserID,
-			ChatID:       webuiHeader.ChatID,
-			Model:        cmp.Or(response.Model, "unknown"),
-			InputTokens:  response.Usage.InputTokens,
-			OutputTokens: response.Usage.OutputTokens,
-			TotalTokens:  response.Usage.TotalTokens,
-		},
-	}
-
-	if response.RespID != "" {
-		persistData.Record = &dbtables.ChatRecord{
-			ChatID:      webuiHeader.ChatID,
-			UserID:      webuiHeader.UserID,
-			Provider:    provider.Openai,
-			Model:       cmp.Or(response.Model, "unknown"),
-			TotalTokens: response.Usage.TotalTokens,
-			Parameters: map[string]any{
-				"resp_id": response.RespID,
-			},
+	if adapter.CompletedDto.Response.RespID != "" {
+		parameters = map[string]any{
+			"resp_id": adapter.CompletedDto.Response.RespID,
 		}
 	}
 
-	return persistData
-
+	return dbtables.BuilderPersistData(
+		adapter.dto.WebUIHeaders,
+		provider.Openai,
+		adapter.CompletedDto,
+		parameters,
+	)
 }
 
 func (adapter *OpenAIAdapter) parseCompleted(line []byte) error {
-	baseCompleted, err := sse.ParseSSEEvent[OpenaiCompleted](line)
+	baseCompleted, err := sse.ParseSSEEvent[schemas.ResponseCompleted](line)
 	if err != nil {
 		return err
 	}
-
 	// 在当前设计中,并不二次使用output,所以无需clone,若后续设计进行复用,需要考虑引用问题
 	adapter.CompletedDto = baseCompleted
 
@@ -164,7 +147,7 @@ func (adapter *OpenAIAdapter) parseCompleted(line []byte) error {
 	remoteAmount := len(adapter.Remote)
 
 	if localAmount > 0 && remoteAmount > 0 {
-		baseCompleted.Response.Output = slices.DeleteFunc(baseCompleted.Response.Output, func(item OpenaiOutputItem) bool {
+		baseCompleted.Response.Output = slices.DeleteFunc(baseCompleted.Response.Output, func(item schemas.OpenaiOutputItem) bool {
 			if item.Type != "function_call" {
 				return false
 			}
@@ -210,13 +193,13 @@ func (adapter *OpenAIAdapter) parseCompleted(line []byte) error {
 
 func (adapter *OpenAIAdapter) NormalizeResponse(line []byte) error {
 	// nonStream 不进行复杂任务调度
-	var baseResponse OpenaiCompleted
+	var baseResponse schemas.ResponseCompleted
 
 	if err := json.Unmarshal(line, &baseResponse.Response); err != nil {
 		return err
 	}
 
-	if slices.ContainsFunc(baseResponse.Response.Output, func(item OpenaiOutputItem) bool {
+	if slices.ContainsFunc(baseResponse.Response.Output, func(item schemas.OpenaiOutputItem) bool {
 		return item.Type == "function_call"
 	}) {
 		return fmt.Errorf("openAI nonStream 不承载tool执行,请切换模式后重试")
@@ -289,7 +272,7 @@ func (adapter *OpenAIAdapter) InterceptEvent(line []byte) (bool, error) {
 
 func (adapter *OpenAIAdapter) ReState() {
 	adapter.HoldData = schemas.HoldStatus{}
-	adapter.CompletedDto = OpenaiCompleted{}
+	adapter.CompletedDto = schemas.ResponseCompleted{}
 
 	adapter.Local = nil
 	adapter.Remote = nil

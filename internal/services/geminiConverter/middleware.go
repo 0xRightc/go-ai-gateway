@@ -13,10 +13,11 @@ type GeminiMwState struct {
 	Index  int64
 	IsFunc bool
 
-	ItemID string
-	Name   string
-	CallID string
-	buf    bytes.Buffer
+	InitialArgs jsontext.Value
+	ItemID      string
+	Name        string
+	CallID      string
+	buf         bytes.Buffer
 }
 
 type dataRoute struct {
@@ -86,6 +87,42 @@ func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
 		return ConverterGeminiEvent[GeminiUpdated](routeData.Extra)
 
 	case "step.start":
+		/*
+				Gemini Interactions SSE Function Call 参数传输机制：
+
+				1. step.start
+				   arguments 为 JSON Object，实测初始值为 {}。
+
+				2. step.delta / arguments_delta
+				   arguments 为 JSON String，承载参数 JSON 的文本片段。
+				   客户端需要自行收集增量并重建完整参数。
+				   不保证单次 delta 包含完整的 JSON 对象。
+
+				3. step.stop
+				   不提供完整的 arguments 快照，依赖客户端自行恢复参数。
+
+				特殊边界：
+				无参工具调用可能仅产生 step.start 和 step.stop，
+				期间不发送任何 arguments_delta 事件。
+				若仅依赖增量 Buffer，最终将得到空字符串，而非合法的空 JSON 对象 {}。
+
+				因此必须分别保留初始参数对象与增量参数文本：
+				- 存在有效增量时，使用增量组装后的参数。
+				- 不存在增量时，使用 step.start 提供的初始参数。
+
+				禁止直接将初始对象与增量文本拼接，否则将产生非法 JSON。
+
+				该差异属于 Gemini 原生协议行为，应在 Converter 层完成归一化，
+				不得将 Provider 特有的参数处理逻辑泄漏至公共 ToolCollector 或 ToolCore。
+
+			    经 Gemini 官方 API 实测，无参 Function Call 在 step.start 中
+			    返回 arguments: {}，随后直接进入 step.stop，不产生 arguments_delta。
+
+			    因此不能将参数增量事件视为必然存在。
+			    初始参数与增量参数必须独立保存，在 step.stop 阶段完成最终参数归一化。
+
+				（Why, Gemini? Why?）
+		*/
 		startData, err := sse.ParseSSEEvent[StartRoute](routeData.Extra)
 		if err != nil {
 			return nil, false, err
@@ -128,11 +165,13 @@ func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
 			data.FcID = fcID
 
 			m.state[startData.Index] = &GeminiMwState{
-				Index:  startData.Index,
-				IsFunc: true,
-				ItemID: fcID,
-				CallID: data.CallID,
-				Name:   data.Name}
+				Index:       startData.Index,
+				IsFunc:      true,
+				ItemID:      fcID,
+				CallID:      data.CallID,
+				Name:        data.Name,
+				InitialArgs: data.Arguments,
+			}
 
 			return data.GeminiTo()
 
@@ -229,11 +268,16 @@ func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
 			return textData.GeminiTo()
 		}
 
+		bufStr := state.buf.String()
+		if len(bufStr) == 0 {
+			bufStr = string(state.InitialArgs)
+		}
+
 		funcData := GeminiFuncStop{
 			OutputIndex: stopIndex.Index,
 			Item: GeminiFuncItemDone{
 				ID:        state.ItemID,
-				Arguments: state.buf.String(),
+				Arguments: bufStr,
 				CallID:    state.CallID,
 				Name:      state.Name,
 			},

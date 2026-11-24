@@ -53,7 +53,7 @@ type OpenaiOutputItem struct {
 	Extra jsontext.Value `json:",embed"`
 }
 
-type OpenaiCompleted struct {
+/*type OpenaiCompleted struct {
 	Type     string `json:"type"`
 	Response struct {
 		RespID    string `json:"id"`
@@ -73,7 +73,7 @@ type OpenaiCompleted struct {
 	} `json:"response"`
 
 	Extra jsontext.Value `json:",embed"`
-}
+}*/
 
 type FuncCallOutputItem struct {
 	Type      string          `json:"type"`

@@ -1,7 +1,9 @@
 package dbtables
 
 import (
+	"cmp"
 	"go-ai-gateway/internal/provider"
+	"go-ai-gateway/internal/schemas"
 )
 
 type TablesMetrics struct {
@@ -53,4 +55,35 @@ func (*ChatRecord) TableName() string {
 type PersistData struct {
 	Usage  *UserUsage
 	Record *ChatRecord
+}
+
+func BuilderPersistData(
+	header schemas.WebUIHeaders,
+	providerName provider.Name,
+	response schemas.ResponseCompleted,
+	parameters map[string]any) PersistData {
+
+	persistData := PersistData{
+		Usage: &UserUsage{
+			UserID:       header.UserID,
+			ChatID:       header.ChatID,
+			Model:        cmp.Or(response.Response.Model, "unknown"),
+			InputTokens:  response.Response.Usage.InputTokens,
+			OutputTokens: response.Response.Usage.OutputTokens,
+			TotalTokens:  response.Response.Usage.TotalTokens,
+		},
+	}
+
+	if parameters != nil {
+		persistData.Record = &ChatRecord{
+			ChatID:      header.ChatID,
+			UserID:      header.UserID,
+			Provider:    providerName,
+			Model:       cmp.Or(response.Response.Model, "unknown"),
+			TotalTokens: response.Response.Usage.TotalTokens,
+			Parameters:  parameters,
+		}
+	}
+
+	return persistData
 }

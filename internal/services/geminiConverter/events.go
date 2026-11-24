@@ -229,10 +229,12 @@ func (g GeminiTextStart) GeminiTo() ([]byte, bool, error) {
 }
 
 type GeminiStartFunc struct {
-	Index  int64  `json:"-"`
-	FcID   string `json:"-"`
-	CallID string `json:"id"`
-	Name   string `json:"name"`
+	Index int64  `json:"-"`
+	FcID  string `json:"-"`
+
+	CallID    string         `json:"id"`
+	Name      string         `json:"name"`
+	Arguments jsontext.Value `json:"arguments"`
 }
 
 type GeminiFuncItem struct {
