@@ -20,8 +20,8 @@ Package buildBody(Converter) 负责将 OpenAI Responses 协议转换为 Gemini I
 本模块不保证协议间的完全等价，也不对目标协议不支持的能力进行强行兼容。
 
 - GateWay 对于Input协议字段仅接收Array,不接受纯字符串形式,
-  如：
-    input: "hello"
+  disable：
+   - input: "hello"
 
 - input内部Item接受content:string,这是Gateway规则,非Provider规则
 */
@@ -109,8 +109,18 @@ func (c *ItemContentToGemini) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 type MessageContentToGemini []ItemContentToGemini
 
 type InputItemToGemini struct {
-	IsSkip  bool                   `json:"-"`
-	Type    string                 `json:"type"`
+	IsSkip bool   `json:"-"`
+	Type   string `json:"type"`
+
+	// name字段在Gemini部分文档中标注为options而非required,实测该字段缺失
+	// Gemini后端会直接报错
+	Name *string `json:"name,omitzero"`
+
+	// CallID 用于跨 Item 工具调用关联。
+	// function_call 完成历史关联后清除此字段，
+	// function_result 保留此字段并参与最终序列化。
+	CallID *string `json:"call_id,omitzero"`
+
 	Role    *string                `json:"role,omitzero"`
 	Content MessageContentToGemini `json:"content,omitempty"`
 
@@ -222,14 +232,18 @@ func (item *InputItemToGemini) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return errors.New("missing function extra field")
 		}
 		var rawCall struct {
-			ID        string `json:"id"`
-			CallID    string `json:"call_id"`
-			Name      string `json:"name"`
+			// 该ID为FC_ID,Gemini无该字段
+			ID string `json:"id"`
+
 			Arguments string `json:"arguments"`
 		}
 
 		if err := json.Unmarshal(*item.FuncExtra, &rawCall); err != nil {
 			return err
+		}
+
+		if item.CallID == nil || *item.CallID == "" {
+			return fmt.Errorf(" Gemini missing call ID field")
 		}
 
 		args := jsontext.Value(rawCall.Arguments)
@@ -239,11 +253,11 @@ func (item *InputItemToGemini) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 
 		dataBytes, err := json.Marshal(struct {
 			ID        string         `json:"id"`
-			Name      string         `json:"name"`
 			Arguments jsontext.Value `json:"arguments"`
 		}{
-			ID:        rawCall.CallID,
-			Name:      rawCall.Name,
+			// func_call下Gemini该字段为ID
+
+			ID:        *item.CallID,
 			Arguments: args,
 		})
 		if err != nil {
@@ -260,8 +274,11 @@ func (item *InputItemToGemini) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		item.Type = "function_result"
 
 		var rawCallOutput struct {
-			CallID string `json:"call_id"`
 			Output string `json:"output"`
+		}
+
+		if item.CallID == nil || *item.CallID == "" {
+			return fmt.Errorf(" Gemini missing call ID field")
 		}
 
 		if err := json.Unmarshal(*item.FuncExtra, &rawCallOutput); err != nil {
@@ -273,16 +290,16 @@ func (item *InputItemToGemini) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		// 将其映射为 Gemini result 中的单个 text 内容项。
 		// 暂不处理 output 为内容项数组的情况，避免未经验证的多模态映射。
 		dataBytes, err := json.Marshal(struct {
-			// Gemini Result含有该字段,但是属于非required,若无特殊需求,不要强行映射
-			// Name string `json:"name"`
+			//  Name string json:"name"
+			//  尽管 function_result.name 在文档中标注为可选，
+			//  但 Gemini 在无状态和有状态交互中都会拒绝缺少该字段的请求。
+			//  已于 2026-11-24 直接针对原生 API 验证。
 
-			CallID string `json:"call_id"`
 			Result []struct {
 				Type string `json:"type"`
 				Text string `json:"text"`
 			} `json:"result"`
 		}{
-			CallID: rawCallOutput.CallID,
 			Result: []struct {
 				Type string `json:"type"`
 				Text string `json:"text"`
@@ -337,5 +354,58 @@ func NewGeminiResponse() GeminiResponse {
 		GenerationConfig: GenerationConfigs{
 			ToolChoice: "auto",
 		},
+	}
+}
+
+func (g *GeminiResponse) ResolveFunctionNames() {
+	// ResolveFunctionNames 负责 Gemini 历史上下文中的工具名称关联与协议字段清洗。
+	//
+	// 此处不执行严格的工具调用配对或出栈校验，仅通过 call_id 建立关联，
+	// 尽可能补全 function_result.name，并清除 function_call 中用于关联的临时 CallID。
+	// 对于无法建立关联的历史 Item，不在此阶段进行强制阻断。
+	//
+	// 本方法仅负责历史上下文的协议输出保证，不参与混合工具调用的状态恢复。
+	// Local + Remote 混合调用的合并与续接依赖 Gateway 保存的 ToolCache，
+	// 不依赖此处的 Name、CallID 等临时关联锚点。
+	//
+	// 两者职责独立，避免历史上下文清洗影响工具调用的实际业务调度。
+	callMapping := make(map[string]*string)
+	resultIndexes := make([]int, 0)
+
+	for idx, item := range g.Input {
+		switch item.Type {
+		case "function_call":
+			g.Input[idx].CallID = nil
+
+			if item.CallID == nil {
+				continue
+			}
+
+			if item.Name == nil || *item.Name == "" {
+				continue
+			}
+
+			callMapping[*item.CallID] = item.Name
+
+		case "function_result":
+			if item.CallID == nil {
+				continue
+			}
+
+			resultIndexes = append(resultIndexes, idx)
+		}
+	}
+
+	for _, index := range resultIndexes {
+		if g.Input[index].CallID == nil {
+			continue
+		}
+
+		name, ok := callMapping[*g.Input[index].CallID]
+		if !ok {
+			continue
+		}
+
+		g.Input[index].Name = name
 	}
 }

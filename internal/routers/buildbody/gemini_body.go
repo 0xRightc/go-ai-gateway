@@ -149,6 +149,8 @@ func BuildGeminiBody(
 		return schemas.Request{}, err
 	}
 
+	newDto.ResolveFunctionNames()
+
 	newDto.Input = slices.DeleteFunc(newDto.Input, func(item InputItemToGemini) bool {
 		return item.IsSkip
 	})

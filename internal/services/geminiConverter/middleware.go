@@ -188,7 +188,7 @@ func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
 		}
 
 		switch deltaData.Delta.Type {
-		case "thought_signature", "google_search_call", "google_search_result":
+		case "thought_signature", "google_search_call", "google_search_result", "text_annotation_delta":
 			return nil, false, nil
 
 		case "text":
@@ -234,6 +234,7 @@ func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
 			return funcData.GeminiTo()
 
 		default:
+			fmt.Println(string(line))
 			return nil, false, fmt.Errorf(
 				"unknown/unrecognized type encountered by gateway. delta_type: %s", deltaData.Delta.Type)
 		}
