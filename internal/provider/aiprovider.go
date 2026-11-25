@@ -2,11 +2,16 @@ package provider
 
 import (
 	"fmt"
-	"maps"
-	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v4"
+)
+
+type Capability uint8
+
+const (
+	LLM Capability = iota + 1
+	WebSearch
 )
 
 type Name string
@@ -35,6 +40,7 @@ func (n *Name) IsSupported() bool {
 }
 
 const (
+	Brave    Name = "brave"
 	Openai   Name = "openai"
 	Claude   Name = "claude"
 	Gemini   Name = "gemini"
@@ -42,14 +48,22 @@ const (
 	Xai      Name = "xai"
 )
 
-var SupportedProvider = map[Name]struct{}{
-	Openai:   {},
-	Claude:   {},
-	Gemini:   {},
-	Xai:      {},
-	Deepseek: {},
+var SupportedProvider = map[Name]Capability{
+	Brave:    WebSearch,
+	Openai:   LLM,
+	Claude:   LLM,
+	Gemini:   LLM,
+	Xai:      LLM,
+	Deepseek: LLM,
 }
 
-func All() []Name {
-	return slices.Collect(maps.Keys(SupportedProvider))
+func AllLLM() []Name {
+	list := make([]Name, 0)
+	for name, value := range SupportedProvider {
+		if value == WebSearch {
+			continue
+		}
+		list = append(list, name)
+	}
+	return list
 }

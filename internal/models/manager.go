@@ -32,7 +32,7 @@ func NewHandlerModels(client *apiclient.APIClient) *HandlerModels {
 		client: client,
 	}
 
-	for _, name := range provider.All() {
+	for _, name := range provider.AllLLM() {
 		cm.cache[name] = &CacheEntry{}
 	}
 

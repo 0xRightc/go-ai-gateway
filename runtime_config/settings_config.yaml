@@ -17,6 +17,8 @@ frontend:
 web_search:
   name: "brave"
 
+  base_url: "https://api.search.brave.com/res/v1/llm/context"
+
 
 provider:
   openai:

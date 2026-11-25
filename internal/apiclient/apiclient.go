@@ -15,28 +15,33 @@ import (
 	"time"
 )
 
+type endpoint struct {
+	BaseUrl   string
+	ErrorCode []string
+	Headers   http.Header
+}
+
 type APIClient struct {
-	providerConfig map[provider.Name]configstore.ProviderConfig
-	client         *http.Client
+	endpoints map[provider.Name]endpoint
+	client    *http.Client
 }
 
 func NewAPIClient(settings *configstore.Settings) *APIClient {
 	c := &APIClient{
-		providerConfig: settings.GlobalConfig.ProviderMap,
+		endpoints: make(map[provider.Name]endpoint),
 	}
-
-	c.initClient()
+	c.initClient(settings)
 
 	return c
 }
 
-func (c *APIClient) initClient() {
+func (c *APIClient) initClient(settings *configstore.Settings) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.ResponseHeaderTimeout = time.Second * 20
 
 	c.client = &http.Client{Transport: transport}
 
-	for name, value := range c.providerConfig {
+	for name, value := range settings.GlobalConfig.ProviderMap {
 		headers := http.Header{
 			"Content-Type":  {"application/json"},
 			"Authorization": {"Bearer " + value.ApiKey},
@@ -50,14 +55,38 @@ func (c *APIClient) initClient() {
 			headers.Set("anthropic-version", "2023-06-01")
 		}
 
-		value.Headers = headers
-		c.providerConfig[name] = value
+		c.endpoints[name] = endpoint{
+			BaseUrl:   value.BaseURL,
+			ErrorCode: value.ErrorCode,
+			Headers:   headers,
+		}
+	}
+
+	searchConfig := settings.GlobalConfig.WebSearch
+	if searchConfig.Name == "" {
+		return
+	}
+
+	headers := http.Header{
+		"Content-Type":  {"application/json"},
+		"Authorization": {"Bearer " + searchConfig.ApiKey},
+	}
+
+	switch searchConfig.Name {
+	case provider.Brave:
+		headers.Del("Authorization")
+		headers.Set("x-subscription-token", searchConfig.ApiKey)
+	}
+
+	c.endpoints[searchConfig.Name] = endpoint{
+		BaseUrl: searchConfig.BaseURL,
+		Headers: headers,
 	}
 
 }
 
 func (c *APIClient) getHeaders(name provider.Name) (http.Header, error) {
-	config, ok := c.providerConfig[name]
+	config, ok := c.endpoints[name]
 	if !ok {
 		return nil, &exceptions.GatewayError{
 			Message:    fmt.Sprintf("%s API Key 未配置", name),
@@ -70,7 +99,7 @@ func (c *APIClient) getHeaders(name provider.Name) (http.Header, error) {
 }
 
 func (c *APIClient) buildRequest(reqDTO schemas.Request) (*http.Request, error) {
-	config, ok := c.providerConfig[reqDTO.Provider]
+	config, ok := c.endpoints[reqDTO.Provider]
 	if !ok {
 		return nil, &exceptions.GatewayError{
 			Message:    fmt.Sprintf("provider %s not supported", reqDTO.Provider),
@@ -79,7 +108,7 @@ func (c *APIClient) buildRequest(reqDTO schemas.Request) (*http.Request, error) 
 		}
 	}
 
-	fullUrl, err := url.JoinPath(config.BaseURL, reqDTO.Path)
+	fullUrl, err := url.JoinPath(config.BaseUrl, reqDTO.Path)
 	if err != nil {
 		return nil, &exceptions.GatewayError{
 			Message:    err.Error(),
@@ -137,7 +166,7 @@ func (c *APIClient) DoRun(reqDTO schemas.Request) (*http.Response, error) {
 			}
 		}
 
-		// TODO: 成功返回的 resp.Body 必须由调用方 Close，接入 ChatFlow 后检查。 若此处TODO没删,那么就是没关
+		// TODO: 成功返回的 resp.Body 必须由调用方 Close，释放连接,DoRun仅在 handleUpstreamError中close
 		resp, err := c.client.Do(currentReq)
 		if err != nil {
 			if ctxErr := currentReq.Context().Err(); ctxErr != nil {

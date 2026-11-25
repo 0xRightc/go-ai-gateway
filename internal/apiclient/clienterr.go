@@ -101,7 +101,7 @@ func (c *APIClient) handleUpstreamError(
 	retry := false
 	var jitterMax, jitterMin time.Duration
 
-	providerRetryCode := c.providerConfig[name].ErrorCode
+	providerRetryCode := c.endpoints[name].ErrorCode
 
 	switch {
 	case len(providerRetryCode) > 0:

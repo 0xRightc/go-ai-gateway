@@ -63,7 +63,7 @@ func (s *Settings) loadGlobalConfig() error {
 
 func (s *Settings) validateKey(keyMap map[string]string) error {
 	for name, value := range keyMap {
-		if name == "gateway" || name == "gateway_key" {
+		if name == "gateway" {
 			s.GlobalConfig.Server.GatewayKey = value
 			continue
 		}
@@ -73,13 +73,23 @@ func (s *Settings) validateKey(keyMap map[string]string) error {
 			return fmt.Errorf("provider %q is not supported", name)
 		}
 
-		providerConfig, ok := s.GlobalConfig.ProviderMap[providerName]
-		if !ok {
-			continue
-		}
+		switch provider.SupportedProvider[providerName] {
+		case provider.WebSearch:
+			if s.GlobalConfig.WebSearch.Name != providerName {
+				continue
+			}
 
-		providerConfig.ApiKey = value
-		s.GlobalConfig.ProviderMap[providerName] = providerConfig
+			s.GlobalConfig.WebSearch.ApiKey = value
+
+		case provider.LLM:
+			providerConfig, ok := s.GlobalConfig.ProviderMap[providerName]
+			if !ok {
+				continue
+			}
+
+			providerConfig.ApiKey = value
+			s.GlobalConfig.ProviderMap[providerName] = providerConfig
+		}
 
 	}
 
@@ -87,10 +97,26 @@ func (s *Settings) validateKey(keyMap map[string]string) error {
 		return fmt.Errorf("gateway key is required")
 	}
 
+	if s.GlobalConfig.WebSearch.Name != "" {
+		if provider.SupportedProvider[s.GlobalConfig.WebSearch.Name] != provider.WebSearch {
+			return fmt.Errorf("invalid web search provider")
+		}
+
+		if s.GlobalConfig.WebSearch.ApiKey == "" ||
+			s.GlobalConfig.WebSearch.BaseURL == "" {
+			return fmt.Errorf("web search Incomplete configuration")
+		}
+	}
+
 	for name, value := range s.GlobalConfig.ProviderMap {
+		if provider.SupportedProvider[name] != provider.LLM {
+			return fmt.Errorf("provider %q is not an LLM provider", name)
+		}
+
 		if value.BaseURL == "" || value.ApiKey == "" {
 			return fmt.Errorf("provider %q Incomplete configuration", name)
 		}
+
 	}
 
 	return nil
@@ -110,4 +136,8 @@ func (s *Settings) GetAddr() string {
 
 func (s *Settings) GetFrontEnd() FrontEndConfig {
 	return s.GlobalConfig.FrontEnd
+}
+
+func (s *Settings) GetWebSearch() WebSearchConfig {
+	return s.GlobalConfig.WebSearch
 }

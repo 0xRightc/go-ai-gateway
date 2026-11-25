@@ -45,7 +45,9 @@ type FrontEndConfig struct {
 }
 
 type WebSearchConfig struct {
-	Name WebProvider `yaml:"name"`
+	Name    provider.Name `yaml:"name"`
+	BaseURL string        `yaml:"base_url"`
+	ApiKey  string        `yaml:"-"`
 }
 
 type ModelPattern []*regexp.Regexp
