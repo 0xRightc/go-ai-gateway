@@ -96,4 +96,4 @@ openwebui_tools:
     # 根据 file_id 直接读取指定附件的内容。
     # file_id 通常来自 <attached_files> 元数据，
     # 或由 list_chat_files 等工具获得。
-    - view_file
+    - grep_chat_files

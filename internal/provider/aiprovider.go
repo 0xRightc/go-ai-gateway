@@ -1,5 +1,10 @@
 package provider
 
+import (
+	"maps"
+	"slices"
+)
+
 type Name string
 
 const (
@@ -11,14 +16,16 @@ const (
 	Xai      Name = "xai"
 )
 
+var providerLimit = map[Name]struct{}{
+	Openai:   {},
+	Claude:   {},
+	Gemini:   {},
+	Xai:      {},
+	Deepseek: {},
+}
+
 func All() []Name {
-	return []Name{
-		Openai,
-		Claude,
-		Gemini,
-		Deepseek,
-		Xai,
-	}
+	return slices.Collect(maps.Keys(providerLimit))
 }
 
 var BaseURLs = map[Name]string{
