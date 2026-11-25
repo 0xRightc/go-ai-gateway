@@ -1,14 +1,21 @@
 package routers
 
 import (
+	"context"
 	"crypto/subtle"
 	"go-ai-gateway/internal/appcontext"
+	"go-ai-gateway/internal/configstore"
 	"go-ai-gateway/internal/exceptions"
+	"go-ai-gateway/internal/frontend"
 	"go-ai-gateway/internal/provider"
 	"go-ai-gateway/internal/routers/buildbody"
 	"net/http"
 	"strings"
 )
+
+type contextKey uint8
+
+const headerMetaKey contextKey = iota
 
 func verifyGatewayKey(next http.Handler, key string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -36,36 +43,33 @@ func verifyGatewayKey(next http.Handler, key string) http.Handler {
 	})
 }
 
-func verifyHeaders(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-OpenWebui-User-Id") == "" ||
-			r.Header.Get("x-openwebui-chat-id") == "" ||
-			r.Header.Get("x-openwebui-message-id") == "" {
+func verifyHeaders(frontEndName configstore.FrontEndName, next http.Handler) http.Handler {
+	headerHandler := frontend.Builders[frontEndName]
 
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		headerMeta := headerHandler(r.Header)
+
+		ctx := context.WithValue(r.Context(), headerMetaKey, headerMeta)
+
+		if err := headerMeta.Validate(); err != nil {
 			(&exceptions.GatewayError{
-				Message: `                
-                "OpenWebUI 请求头缺失关键字段，请检查以下配置："
-                "1. Docker Compose：ENABLE_FORWARD_USER_INFO_HEADERS=true"
-                "2. OpenWebUI 自定义转发请求头："
-                "   X-OpenWebUI-Task: {{TASK}}"
-                "   X-OpenWebUI-Message-Id: {{MESSAGE_ID}}"
-                "   X-OpenWebUI-Parent-Message-Id: {{USER_MESSAGE_PARENT_ID}}"`,
-				Code:       "gateway_reject",
+				Message:    err.Error(),
 				HTTPStatus: http.StatusUnauthorized,
 			}).WriteError(w)
-
 			return
 		}
 
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
 func Register(appCtx *appcontext.AppCtx) http.Handler {
+	frontEnd := appCtx.Settings.GetFrontEnd()
+
 	mux := http.NewServeMux()
 
-	mux.Handle("POST /openai/v1/responses", verifyHeaders(ChatHandler(appCtx, buildbody.BuildOpenaiBody)))
-	mux.Handle("POST /gemini/v1/responses", verifyHeaders(ChatHandler(appCtx, buildbody.BuildGeminiBody)))
+	mux.Handle("POST /openai/v1/responses", verifyHeaders(frontEnd.Name, ChatHandler(appCtx, buildbody.BuildOpenaiBody)))
+	mux.Handle("POST /gemini/v1/responses", verifyHeaders(frontEnd.Name, ChatHandler(appCtx, buildbody.BuildGeminiBody)))
 
 	mux.Handle("GET /openai/v1/models", modelsHandler(appCtx, provider.Openai, "/v1/models"))
 	mux.Handle("GET /gemini/v1/models", modelsHandler(appCtx, provider.Gemini, "/v1beta/models"))

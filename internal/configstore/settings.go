@@ -107,3 +107,7 @@ func (s *Settings) GetProviderConfig(name provider.Name) ProviderConfig {
 func (s *Settings) GetAddr() string {
 	return s.GlobalConfig.Server.Addr()
 }
+
+func (s *Settings) GetFrontEnd() FrontEndConfig {
+	return s.GlobalConfig.FrontEnd
+}

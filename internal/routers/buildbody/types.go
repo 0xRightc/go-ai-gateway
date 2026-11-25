@@ -3,6 +3,7 @@ package buildbody
 import (
 	"context"
 	"go-ai-gateway/internal/appcontext"
+	"go-ai-gateway/internal/frontend"
 	"go-ai-gateway/internal/schemas"
 	"io"
 )
@@ -10,6 +11,6 @@ import (
 type BodyBuilder func(
 	*appcontext.AppCtx,
 	io.ReadCloser,
-	schemas.WebUIHeaders,
+	frontend.HeadersMeta,
 	context.Context,
 ) (schemas.Request, error)

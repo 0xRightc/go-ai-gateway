@@ -7,8 +7,8 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"go-ai-gateway/internal/database"
+	"go-ai-gateway/internal/frontend"
 	"go-ai-gateway/internal/provider"
-	"go-ai-gateway/internal/schemas"
 	"go-ai-gateway/internal/services/toolcalls"
 	"log/slog"
 	"maps"
@@ -20,7 +20,7 @@ import (
 type ToolDeps struct {
 	DB      *database.DBStore
 	Context context.Context
-	Headers schemas.WebUIHeaders
+	Headers frontend.HeadersMeta
 	Loc     *time.Location
 }
 
@@ -191,7 +191,7 @@ func buildErrorText(toolName string, errCode int, rootCase string) jsontext.Valu
 	return errValue
 }
 
-func (t *ToolsCore) ExecuteFunc(state *toolcalls.ToolCallState, ctx context.Context, webuiHeader schemas.WebUIHeaders) {
+func (t *ToolsCore) ExecuteFunc(state *toolcalls.ToolCallState, ctx context.Context, webuiHeader frontend.HeadersMeta) {
 	deps := &ToolDeps{
 		DB:      t.DB,
 		Context: ctx,

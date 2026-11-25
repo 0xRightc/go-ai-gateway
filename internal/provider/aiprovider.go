@@ -35,8 +35,6 @@ func (n *Name) IsSupported() bool {
 }
 
 const (
-	Gateway Name = "gateway"
-
 	Openai   Name = "openai"
 	Claude   Name = "claude"
 	Gemini   Name = "gemini"
@@ -54,12 +52,4 @@ var SupportedProvider = map[Name]struct{}{
 
 func All() []Name {
 	return slices.Collect(maps.Keys(SupportedProvider))
-}
-
-var BaseURLs = map[Name]string{
-	Openai:   "https://api.openai.com",
-	Gemini:   "https://generativelanguage.googleapis.com",
-	Claude:   "https://api.anthropic.com",
-	Xai:      "https://api.x.ai",
-	Deepseek: "https://api.deepseek.com",
 }

@@ -29,6 +29,7 @@ func (f *FrontEndName) UnmarshalYAML(node *yaml.Node) error {
 
 const (
 	OpenWebui FrontEndName = "openwebui"
+	LibreChat FrontEndName = "librechat"
 )
 
 func (f *FrontEndName) IsSupported() bool {
@@ -38,4 +39,5 @@ func (f *FrontEndName) IsSupported() bool {
 
 var SupportedFrontends = map[FrontEndName]struct{}{
 	OpenWebui: {},
+	LibreChat: {},
 }

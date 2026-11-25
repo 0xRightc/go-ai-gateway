@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"go-ai-gateway/internal/appcontext"
 	"go-ai-gateway/internal/database"
+	"go-ai-gateway/internal/frontend"
 	"go-ai-gateway/internal/infra"
 	"go-ai-gateway/internal/provider"
 	"go-ai-gateway/internal/schemas"
@@ -40,7 +41,7 @@ func GetLastRespID(
 	name provider.Name,
 	db *database.DBStore,
 	ctx context.Context,
-	webuiCtx schemas.WebUIHeaders) ([]map[string]any, string, error) {
+	webuiCtx frontend.HeadersMeta) ([]map[string]any, string, error) {
 
 	result, err := db.GetLatestChatRecord(webuiCtx, ctx)
 	if err != nil {
@@ -85,7 +86,7 @@ func GetLastRespID(
 func BuildOpenaiBody(
 	appCtx *appcontext.AppCtx,
 	body io.ReadCloser,
-	webuiCtx schemas.WebUIHeaders,
+	webuiCtx frontend.HeadersMeta,
 	ctx context.Context) (schemas.Request, error) {
 
 	newDto := schemas.NewOpenAIReqDTO()
@@ -119,7 +120,7 @@ func BuildOpenaiBody(
 		OpenAI 不接受 context_management=[]；compact_threshold=None 实测可正常请求，
 		但官方未定义 None 的具体语义。此类短请求即使采用默认 Compaction 阈值，
 		也不会影响 Gateway 的主 Conversation State。*/
-	if webuiCtx.IsTask != "" {
+	if webuiCtx.IsTask {
 		newDto.Stream = false
 		requestDto.IsTask = true
 	} else {

@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 	"go-ai-gateway/internal/database/dbtables"
-	"go-ai-gateway/internal/schemas"
+	"go-ai-gateway/internal/frontend"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -81,7 +81,7 @@ func (d *DBStore) openDB() (*gorm.DB, error) {
 
 }
 
-func (d *DBStore) GetLatestChatRecord(headers schemas.WebUIHeaders, ctx context.Context) (*dbtables.ChatRecord, error) {
+func (d *DBStore) GetLatestChatRecord(headers frontend.HeadersMeta, ctx context.Context) (*dbtables.ChatRecord, error) {
 	record, err := gorm.G[dbtables.ChatRecord](d.GormDB).
 		Where("user_id = ? AND chat_id = ?", headers.UserID, headers.ChatID).
 		Order("created_at desc, id desc").

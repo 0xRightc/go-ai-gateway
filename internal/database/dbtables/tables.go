@@ -2,6 +2,7 @@ package dbtables
 
 import (
 	"cmp"
+	"go-ai-gateway/internal/frontend"
 	"go-ai-gateway/internal/provider"
 	"go-ai-gateway/internal/schemas"
 )
@@ -58,7 +59,7 @@ type PersistData struct {
 }
 
 func BuilderPersistData(
-	header schemas.WebUIHeaders,
+	header frontend.HeadersMeta,
 	providerName provider.Name,
 	response schemas.ResponseCompleted,
 	parameters map[string]any) PersistData {

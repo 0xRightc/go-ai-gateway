@@ -3,8 +3,8 @@ package routers
 import (
 	"go-ai-gateway/internal/appcontext"
 	"go-ai-gateway/internal/exceptions"
+	"go-ai-gateway/internal/frontend"
 	"go-ai-gateway/internal/routers/buildbody"
-	"go-ai-gateway/internal/schemas"
 	"go-ai-gateway/internal/services/chatflow"
 	"io"
 	"log/slog"
@@ -17,7 +17,15 @@ func ChatHandler(appCtx *appcontext.AppCtx, buildBodyHandler buildbody.BodyBuild
 			_ = r.Body.Close()
 		}()
 
-		webuiCtx := schemas.BuildWebUICtx(r)
+		webuiCtx, ok := r.Context().Value(headerMetaKey).(frontend.HeadersMeta)
+		if !ok {
+			(&exceptions.GatewayError{
+				Message:    "Request metadata is missing or has an invalid type",
+				Code:       "gateway_internal_invariant",
+				HTTPStatus: http.StatusInternalServerError,
+			}).WriteError(w)
+			return
+		}
 
 		dto, err := buildBodyHandler(appCtx, r.Body, webuiCtx, r.Context())
 		if err != nil {

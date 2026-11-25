@@ -105,7 +105,7 @@ frontend:
 #
 # Configure only the providers you intend to use.
 #
-# base_url:
+# base_url: (Require)
 #   The base URL of the upstream provider API.
 #   Use a trusted endpoint, as authentication credentials
 #   may be transmitted to this address.
@@ -122,6 +122,7 @@ frontend:
 #
 #   Retry behavior is also subject to the Gateway's internal
 #   HTTP status handling and retry policies.
+#   If not configured, the default policy will be applied.
 #
 # Uncomment the provider sections you intend to configure.
 # Remove the "{}" from the provider field when adding entries.
@@ -180,7 +181,7 @@ provider: {}
   #     - '^claude-sonnet-[5-9]-[0-9]+$'
   #     - '^claude-haiku-[5-9]-[0-9]+$'
   #
-  #   error_code:
+  #   error_code: (Optional)
   #     - conflict_error
   #     - api_error
   #     - timeout_error

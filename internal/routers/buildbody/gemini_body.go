@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"go-ai-gateway/internal/appcontext"
 	"go-ai-gateway/internal/database"
+	"go-ai-gateway/internal/frontend"
 	"go-ai-gateway/internal/infra"
 	"go-ai-gateway/internal/provider"
 	"go-ai-gateway/internal/schemas"
@@ -61,7 +62,7 @@ const interactionTTL = 53 * 24 * time.Hour
 
 func getLastInteractionID(
 	newDto GeminiResponse,
-	header schemas.WebUIHeaders,
+	header frontend.HeadersMeta,
 	ctx context.Context,
 	db *database.DBStore,
 ) (GeminiResponse, error) {
@@ -127,7 +128,7 @@ func buildRequestTools(tools []ToolToGemini, localFunc []map[string]jsontext.Val
 func BuildGeminiBody(
 	appCtx *appcontext.AppCtx,
 	body io.ReadCloser,
-	webuiCtx schemas.WebUIHeaders,
+	webuiCtx frontend.HeadersMeta,
 	ctx context.Context) (schemas.Request, error) {
 
 	newDto := NewGeminiResponse()
@@ -167,7 +168,7 @@ func BuildGeminiBody(
 		WebUIHeaders: webuiCtx,
 	}
 
-	if webuiCtx.IsTask != "" {
+	if webuiCtx.IsTask {
 		newDto.Stream = false
 		newDto.InteractionID = nil
 
