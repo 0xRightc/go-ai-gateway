@@ -93,9 +93,9 @@ const providerERRTemplate = `
 `
 
 var templates = map[string]string{
-	"openwebui_tools.yaml": openWebUIRemoteFuncTemplate,
-	"filter_models.yaml":   filterModelsTemplate,
-	"provider_errors.yaml": providerERRTemplate,
+	"remote_tool.yaml":       openWebUIRemoteFuncTemplate,
+	"filter_models.yaml":     filterModelsTemplate,
+	"provider_err_code.yaml": providerERRTemplate,
 }
 
 var DefaultProviderErrors = map[provider.Name][]string{
