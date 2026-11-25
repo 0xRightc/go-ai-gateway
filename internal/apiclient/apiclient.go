@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"go-ai-gateway/internal/configstore"
 	"go-ai-gateway/internal/exceptions"
 	"go-ai-gateway/internal/provider"
 	"go-ai-gateway/internal/schemas"
@@ -15,32 +16,49 @@ import (
 )
 
 type APIClient struct {
-	errorCode map[provider.Name][]string
-	keyMap    map[provider.Name]string
-	client    *http.Client
+	providerConfig map[provider.Name]configstore.ProviderConfig
+	client         *http.Client
 }
 
-func NewAPIClient(errCode map[provider.Name][]string, keyMap map[provider.Name]string) *APIClient {
+func NewAPIClient(settings *configstore.Settings) *APIClient {
 	c := &APIClient{
-		errorCode: errCode,
-		keyMap:    keyMap,
+		providerConfig: settings.GlobalConfig.ProviderMap,
 	}
 
-	c.client = setClient()
+	c.initClient()
 
 	return c
 }
 
-func setClient() *http.Client {
+func (c *APIClient) initClient() {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.ResponseHeaderTimeout = time.Second * 20
 
-	return &http.Client{Transport: transport}
+	c.client = &http.Client{Transport: transport}
+
+	for name, value := range c.providerConfig {
+		headers := http.Header{
+			"Content-Type":  {"application/json"},
+			"Authorization": {"Bearer " + value.ApiKey},
+		}
+		switch name {
+		case provider.Gemini:
+			headers.Del("Authorization")
+			headers.Set("x-goog-api-key", value.ApiKey)
+
+		case provider.Claude:
+			headers.Set("anthropic-version", "2023-06-01")
+		}
+
+		value.Headers = headers
+		c.providerConfig[name] = value
+	}
+
 }
 
-func (c *APIClient) buildHeaders(name provider.Name) (http.Header, error) {
-	key, ok := c.keyMap[name]
-	if !ok || key == "" {
+func (c *APIClient) getHeaders(name provider.Name) (http.Header, error) {
+	config, ok := c.providerConfig[name]
+	if !ok {
 		return nil, &exceptions.GatewayError{
 			Message:    fmt.Sprintf("%s API Key 未配置", name),
 			Code:       "provider_key_missing",
@@ -48,25 +66,11 @@ func (c *APIClient) buildHeaders(name provider.Name) (http.Header, error) {
 		}
 	}
 
-	headers := http.Header{
-		"Content-Type":  {"application/json"},
-		"Authorization": {"Bearer " + key},
-	}
-
-	switch name {
-	case provider.Gemini:
-		headers.Del("Authorization")
-		headers.Set("x-goog-api-key", key)
-
-	case provider.Claude:
-		headers.Set("anthropic-version", "2023-06-01")
-	}
-
-	return headers, nil
+	return config.Headers.Clone(), nil
 }
 
 func (c *APIClient) buildRequest(reqDTO schemas.Request) (*http.Request, error) {
-	baseUrl, ok := provider.BaseURLs[reqDTO.Provider]
+	config, ok := c.providerConfig[reqDTO.Provider]
 	if !ok {
 		return nil, &exceptions.GatewayError{
 			Message:    fmt.Sprintf("provider %s not supported", reqDTO.Provider),
@@ -75,7 +79,7 @@ func (c *APIClient) buildRequest(reqDTO schemas.Request) (*http.Request, error) 
 		}
 	}
 
-	fullUrl, err := url.JoinPath(baseUrl, reqDTO.Path)
+	fullUrl, err := url.JoinPath(config.BaseURL, reqDTO.Path)
 	if err != nil {
 		return nil, &exceptions.GatewayError{
 			Message:    err.Error(),
@@ -99,7 +103,7 @@ func (c *APIClient) buildRequest(reqDTO schemas.Request) (*http.Request, error) 
 		}
 	}
 
-	header, err := c.buildHeaders(reqDTO.Provider)
+	header, err := c.getHeaders(reqDTO.Provider)
 	if err != nil {
 		return nil, err
 	}

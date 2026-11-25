@@ -16,7 +16,7 @@ func routerMount(appCtx *appcontext.AppCtx) error {
 
 	server := &http.Server{
 		Handler:           handler,
-		Addr:              "0.0.0.0:3330",
+		Addr:              appCtx.Settings.GetAddr(),
 		ReadHeaderTimeout: 15 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}

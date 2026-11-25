@@ -99,11 +99,11 @@ func BuildOpenaiBody(
 		return schemas.Request{}, fmt.Errorf("model is empty, model非法输入")
 	}
 
-	if err = infra.VerifyIllegalModel(newDto.Model, provider.Openai, appCtx.Settings.FilterRoles); err != nil {
+	if err = infra.VerifyIllegalModel(newDto.Model, appCtx.Settings.GetProviderConfig(provider.Openai)); err != nil {
 		return schemas.Request{}, err
 	}
 
-	newDto.Tools = infra.RemoteFilter(appCtx.Settings.RemoteTools, newDto.Tools)
+	newDto.Tools = infra.RemoteFilter(appCtx.Settings.AllowTools(), newDto.Tools)
 
 	requestDto := schemas.Request{
 		Method:       http.MethodPost,

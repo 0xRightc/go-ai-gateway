@@ -7,9 +7,7 @@ import (
 	"go-ai-gateway/internal/database"
 	"go-ai-gateway/internal/infra"
 	"go-ai-gateway/internal/models"
-	"go-ai-gateway/internal/provider"
 	"go-ai-gateway/internal/toolscore"
-	"strings"
 )
 
 type AppCtx struct {
@@ -39,25 +37,20 @@ func NewAppCtx() *AppCtx {
 	}
 	ctx.LogClose = logClose
 
-	settings, err := configstore.NewSettings(rootPath)
-	if err != nil {
-		panic(fmt.Errorf("setting build Error: %w", err))
-	}
-
-	ctx.Settings = settings
-
-	providerKey, err := buildProviderKey(ctx.RootPath)
+	rawKeyMap, err := LoadEnv(ctx.RootPath)
 	if err != nil {
 		panic(fmt.Errorf(".env错误: %w", err))
 	}
 
-	key, ok := providerKey[provider.Gateway]
-	if !ok {
-		panic("致命错误, gateway KEY 为空")
+	settings, err := configstore.NewSettings(rootPath, rawKeyMap)
+	if err != nil {
+		panic(fmt.Errorf("setting build Error: %w", err))
 	}
-	ctx.GateWayKey = strings.TrimSpace(key)
 
-	ctx.Client = apiclient.NewAPIClient(settings.ClientERRCode, providerKey)
+	ctx.GateWayKey = settings.GlobalConfig.Server.GatewayKey
+	ctx.Settings = settings
+
+	ctx.Client = apiclient.NewAPIClient(settings)
 
 	ctx.HandlerModels = models.NewHandlerModels(ctx.Client)
 

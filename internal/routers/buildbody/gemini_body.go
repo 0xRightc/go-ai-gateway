@@ -141,7 +141,8 @@ func BuildGeminiBody(
 		return schemas.Request{}, fmt.Errorf("body Gemini model is empty")
 	}
 
-	if err := infra.VerifyIllegalModel(newDto.Model, provider.Gemini, appCtx.Settings.FilterRoles); err != nil {
+	if err := infra.VerifyIllegalModel(newDto.Model, appCtx.Settings.GetProviderConfig(provider.Gemini)); err != nil {
+
 		return schemas.Request{}, err
 	}
 
@@ -155,7 +156,7 @@ func BuildGeminiBody(
 		return item.IsSkip
 	})
 
-	newDto.Tools = infra.RemoteFilter(appCtx.Settings.RemoteTools, newDto.Tools)
+	newDto.Tools = infra.RemoteFilter(appCtx.Settings.AllowTools(), newDto.Tools)
 
 	requestDto := schemas.Request{
 		Method:       http.MethodPost,

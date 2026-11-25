@@ -21,9 +21,8 @@ func modelsHandler(appCtx *appcontext.AppCtx, name provider.Name, path string) h
 			ReqCtx:   r.Context(),
 		}
 
-		filterRole := appCtx.Settings.FilterRoles[name]
-
-		modelsData, err := appCtx.HandlerModels.GetModels(schema, filterRole)
+		config := appCtx.Settings.GetProviderConfig(name)
+		modelsData, err := appCtx.HandlerModels.GetModels(schema, config.Models)
 		if err != nil {
 			if gatewayErr, ok := errors.AsType[*exceptions.GatewayError](err); ok {
 				gatewayErr.WriteError(w)

@@ -1,0 +1,217 @@
+
+# ============================================================
+# AI Gateway - Application Configuration
+# ============================================================
+#
+# This file defines the runtime configuration of AI Gateway.
+#
+# Getting started:
+#   1. Configure the HTTP server.
+#   2. Select a supported frontend.
+#   3. Configure the LLM providers you intend to use.
+#   4. Configure the corresponding API keys separately.
+#   5. Optionally enable the web search service.
+#   6. Restart the Gateway to apply configuration changes.
+#
+# Notes:
+#   - Do not store API keys or other credentials in this file.
+#   - YAML indentation is significant. Use spaces, not tabs.
+#   - Single quotes are recommended for regular expressions.
+#   - Optional sections may be omitted when not needed.
+#
+# ============================================================
+
+
+# ============================================================
+# Server
+# ============================================================
+#
+# host:
+#   The network address on which the Gateway listens.
+#   Use "0.0.0.0" to listen on all network interfaces.
+#   Use "127.0.0.1" to restrict access to the local machine.
+#
+# port:
+#   The HTTP listening port.
+#   Valid range: 1-65535.
+#
+
+server:
+  host: "0.0.0.0"
+  port: 3330
+
+
+# ============================================================
+# Frontend
+# ============================================================
+#
+# name:
+#   The frontend application used to interact with the Gateway.
+#
+#   Supported frontends:
+#     - openwebui
+#
+# allow_tools:
+#   A whitelist of remote tools provided by the frontend.
+#
+#   The Gateway forwards allowed remote tools to the upstream
+#   provider but does not execute these tools locally.
+#
+#   Tools not included in this whitelist will be filtered out.
+#   An empty list disables all remote tools.
+#
+
+frontend:
+  name: "openwebui"
+
+  allow_tools: []
+
+  # Example:
+  #
+  # allow_tools:
+  #   - ask_user
+  #   - search_chats
+  #   - view_chat
+  #   - list_chat_files
+  #   - query_chat_files
+  #   - grep_chat_files
+
+
+# ============================================================
+# Web Search (Optional)
+# ============================================================
+#
+# Enables external web retrieval capabilities.
+#
+# name:
+#   The search provider used by the Gateway.
+#
+#   Supported search providers:
+#     - brave
+#
+# To enable web search, uncomment the following section and
+# configure the corresponding API credentials.
+#
+# Omit this section if web search is not required.
+#
+
+# web_search:
+#   name: "brave"
+
+
+# ============================================================
+# LLM Providers
+# ============================================================
+#
+# Configure only the providers you intend to use.
+#
+# base_url:
+#   The base URL of the upstream provider API.
+#   Use a trusted endpoint, as authentication credentials
+#   may be transmitted to this address.
+#
+# models:
+#   A list of regular expressions used to filter available
+#   models from the upstream provider.
+#
+#   Regular expressions must be compatible with Go's regexp
+#   package.
+#
+# error_code:
+#   Additional upstream error codes eligible for retry.
+#
+#   Retry behavior is also subject to the Gateway's internal
+#   HTTP status handling and retry policies.
+#
+# Uncomment the provider sections you intend to configure.
+# Remove the "{}" from the provider field when adding entries.
+#
+
+provider: {}
+
+  # ----------------------------------------------------------
+  # OpenAI
+  # ----------------------------------------------------------
+  #
+  # openai:
+  #   base_url: "https://api.openai.com"
+  #
+  #   models:
+  #     - '^gpt-[6-9](\.[0-9]+)?-luna$'
+  #     - '^gpt-[6-9](\.[0-9]+)?-terra$'
+  #     - '^gpt-[6-9](\.[0-9]+)?-sol$'
+  #     - '^gpt-[6-9](\.[0-9]+)?-astra$'
+  #
+  #   error_code:
+  #     - slow_down
+  #     - server_is_overloaded
+
+
+  # ----------------------------------------------------------
+  # Google Gemini
+  # ----------------------------------------------------------
+  #
+  # gemini:
+  #   base_url: "https://generativelanguage.googleapis.com"
+  #
+  #   models:
+  #     - '^gemini-[4-9](\.[0-9]+)?-hydrogen$'
+  #     - '^gemini-[4-9](\.[0-9]+)?-argon$'
+  #     - '^gemini-[4-9](\.[0-9]+)?-neon$'
+  #     - '^gemini-[4-9](\.[0-9]+)?-carbon$'
+  #
+  #   error_code:
+  #     - rate_limit_exceeded
+  #     - too_many_requests
+  #     - api_error
+  #     - service_unavailable
+
+
+  # ----------------------------------------------------------
+  # Anthropic Claude
+  # ----------------------------------------------------------
+  #
+  # claude:
+  #   base_url: "https://api.anthropic.com"
+  #
+  #   models:
+  #     - '^claude-fable-[5-9]-[0-9]+$'
+  #     - '^claude-opus-[5-9]-[0-9]+$'
+  #     - '^claude-sonnet-[5-9]-[0-9]+$'
+  #     - '^claude-haiku-[5-9]-[0-9]+$'
+  #
+  #   error_code:
+  #     - conflict_error
+  #     - api_error
+  #     - timeout_error
+  #     - overloaded_error
+
+
+  # ----------------------------------------------------------
+  # xAI
+  # ----------------------------------------------------------
+  #
+  # xai:
+  #   base_url: "https://api.x.ai"
+  #
+  #   models:
+  #     - '^grok-(?:4\.[6-9]|[5-9]\.[0-9]+)$'
+
+
+  # ----------------------------------------------------------
+  # DeepSeek
+  # ----------------------------------------------------------
+  #
+  # deepseek:
+  #   base_url: "https://api.deepseek.com"
+  #
+  #   models:
+  #     - '^deepseek-flash$'
+#     - '^deepseek-v[4-9](\.[0-9]+)?-pro$'
+
+
+# ============================================================
+# End of Configuration
+# ============================================================
+
+

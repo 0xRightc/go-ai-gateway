@@ -11,7 +11,6 @@ import (
 	"math"
 	"math/rand/v2"
 	"net"
-	"net/http"
 	"slices"
 	"syscall"
 	"time"
@@ -102,16 +101,11 @@ func (c *APIClient) handleUpstreamError(
 	retry := false
 	var jitterMax, jitterMin time.Duration
 
-	switch name {
-	case provider.Openai, provider.Gemini, provider.Claude:
-		providerRetryCode, ok := c.errorCode[name]
-		if !ok {
-			return false, &exceptions.GatewayError{
-				Message:    fmt.Sprintf("%s | 读取重试Error_code白名单出现错误,检查配置文件", name),
-				Code:       "gateway_config_failed",
-				HTTPStatus: http.StatusInternalServerError,
-			}
-		}
+	providerRetryCode := c.providerConfig[name].ErrorCode
+
+	switch {
+	case len(providerRetryCode) > 0:
+
 		retryable := slices.Contains(providerRetryCode, code)
 
 		switch {

@@ -3,23 +3,22 @@ package infra
 import (
 	"fmt"
 	"go-ai-gateway/internal/configstore"
-	"go-ai-gateway/internal/provider"
 	"regexp"
 	"slices"
 )
 
 func VerifyIllegalModel(
 	model string,
-	name provider.Name,
-	filterRoles map[provider.Name]configstore.ModelPattern,
+	ProviderMap configstore.ProviderConfig,
 ) error {
+	// 若未配置models 过滤正则得情况下,此处与models过滤皆为全量释放
 	if model == "" {
 		return fmt.Errorf("model cannot be empty")
 	}
 
-	filter, ok := filterRoles[name]
-	if !ok || len(filter) == 0 {
-		return fmt.Errorf("provider %s 未配置模型白名单", name)
+	filter := ProviderMap.Models
+	if len(filter) == 0 {
+		return nil
 	}
 
 	isAllowed := slices.ContainsFunc(filter, func(re *regexp.Regexp) bool {

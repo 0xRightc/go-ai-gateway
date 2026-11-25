@@ -1,0 +1,98 @@
+package configstore
+
+import (
+	"fmt"
+	"go-ai-gateway/internal/provider"
+	"net"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"go.yaml.in/yaml/v4"
+)
+
+type Server struct {
+	Host       string `yaml:"host"`
+	Port       int64  `yaml:"port"`
+	GatewayKey string `yaml:"-"`
+}
+
+type SnapServer Server
+
+func (server *Server) UnmarshalYAML(node *yaml.Node) error {
+	if err := node.Decode((*SnapServer)(server)); err != nil {
+		return err
+	}
+
+	if strings.TrimSpace(server.Host) == "" {
+		return fmt.Errorf("host must not be empty")
+	}
+
+	if server.Port <= 0 || server.Port > 65535 {
+		return fmt.Errorf("port must be between 1 and 65535")
+	}
+
+	return nil
+}
+func (server *Server) Addr() string {
+	return net.JoinHostPort(server.Host, strconv.FormatInt(server.Port, 10))
+}
+
+type FrontEndConfig struct {
+	Name       FrontEndName `yaml:"name"`
+	AllowTools []string     `yaml:"allow_tools"`
+}
+
+type WebSearchConfig struct {
+	Name WebProvider `yaml:"name"`
+}
+
+type ModelPattern []*regexp.Regexp
+
+func (m *ModelPattern) UnmarshalYAML(node *yaml.Node) error {
+	pattern := make([]string, 0)
+	if err := node.Decode(&pattern); err != nil {
+		return err
+	}
+
+	Compile := make([]*regexp.Regexp, 0)
+	for _, val := range pattern {
+		re, err := regexp.Compile(val)
+		if err != nil {
+			return fmt.Errorf("invalid model pattern %q: %w", val, err)
+		}
+		Compile = append(Compile, re)
+	}
+
+	*m = Compile
+	return nil
+}
+
+type ProviderConfig struct {
+	BaseURL   string       `yaml:"base_url"`
+	Models    ModelPattern `yaml:"models"`
+	ErrorCode []string     `yaml:"error_code"`
+
+	ApiKey  string      `yaml:"-"`
+	Headers http.Header `yaml:"-"`
+}
+type SnapProviderConfig ProviderConfig
+
+func (p *ProviderConfig) UnmarshalYAML(node *yaml.Node) error {
+	if err := node.Decode((*SnapProviderConfig)(p)); err != nil {
+		return err
+	}
+	if strings.TrimSpace(p.BaseURL) == "" {
+		return fmt.Errorf("base URL must not be empty")
+	}
+
+	return nil
+}
+
+type GlobalConfig struct {
+	Server      Server                           `yaml:"server"`
+	FrontEnd    FrontEndConfig                   `yaml:"frontend"`
+	WebSearch   WebSearchConfig                  `yaml:"web_search"`
+	ProviderMap map[provider.Name]ProviderConfig `yaml:"provider"`
+}
