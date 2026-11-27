@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"go-ai-gateway/internal/toolscore/schemagen"
 	"reflect"
 	"strconv"
 	"strings"
@@ -27,17 +28,17 @@ type UsageTool struct {
 }
 
 func (u UsageTool) MetaData() (map[string]jsontext.Value, error) {
-	parameters, err := reflexSchema(u)
-	if err != nil {
-		return nil, err
-	}
-
-	parametersJSON, err := toJSONValue(parameters)
-	if err != nil {
-		return nil, err
-	}
-
 	name, err := toJSONValue(u.ToolName())
+	if err != nil {
+		return nil, err
+	}
+
+	schema, err := schemagen.SchemaHandler(reflect.TypeOf(u))
+	if err != nil {
+		return nil, err
+	}
+
+	schemaJSON, err := toJSONValue(schema)
 	if err != nil {
 		return nil, err
 	}
@@ -46,7 +47,7 @@ func (u UsageTool) MetaData() (map[string]jsontext.Value, error) {
 		"type":        jsontext.Value(`"function"`),
 		"name":        name,
 		"description": jsontext.Value(`"用于查询数据库中存储的tokens消耗记录，如有需求可以调用"`),
-		"parameters":  parametersJSON,
+		"parameters":  schemaJSON,
 		"strict":      jsontext.Value(`true`),
 	}
 
@@ -96,12 +97,12 @@ func (g GetTime) Execute(deps *ToolDeps) (jsontext.Value, error) {
 }
 
 func (g GetTime) MetaData() (map[string]jsontext.Value, error) {
-	parameters, err := reflexSchema(g)
+	schema, err := schemagen.SchemaHandler(reflect.TypeOf(g))
 	if err != nil {
 		return nil, err
 	}
 
-	parametersJSON, err := toJSONValue(parameters)
+	schemaJSON, err := toJSONValue(schema)
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +115,7 @@ func (g GetTime) MetaData() (map[string]jsontext.Value, error) {
 		"type":        jsontext.Value(`"function"`),
 		"name":        name,
 		"description": jsontext.Value(`"查询当前时间,若有需求可以调用"`),
-		"parameters":  parametersJSON,
+		"parameters":  schemaJSON,
 		"strict":      jsontext.Value(`true`),
 	}, nil
 }

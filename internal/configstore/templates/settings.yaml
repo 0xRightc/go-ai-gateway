@@ -93,7 +93,7 @@ frontend:
 # configure the corresponding API credentials.
 #
 # Omit this section if web search is not required.
-#
+# brave search APIReference：https://api-dashboard.search.brave.com/api-reference/ai/llm_context/post
 
 # web_search:
 #   name: "brave"

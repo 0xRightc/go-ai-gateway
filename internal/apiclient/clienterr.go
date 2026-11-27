@@ -42,6 +42,7 @@ func shouldRetryTransport(err error) bool {
 
 type providerError struct {
 	Error struct {
+		Detail  string `json:"detail"`
 		Message string `json:"message"`
 		Code    string `json:"code"`
 
@@ -84,18 +85,18 @@ func (c *APIClient) handleUpstreamError(
 
 	var upstreamErr providerError
 
-	err := json.NewDecoder(body).Decode(&upstreamErr)
-	if err != nil {
-		return false, &exceptions.GatewayError{
-			Message:    "Failed to decode upstream error: " + err.Error(),
-			Code:       "upstream_decode_failed",
-			HTTPStatus: statusCode,
-		}
-	}
+	decoderErr := json.NewDecoder(body).Decode(&upstreamErr)
 
 	code := upstreamErr.Error.Code
-	if code == "" && name == provider.Claude {
-		code = upstreamErr.Error.Type
+	message := upstreamErr.Error.Message
+	switch name {
+	case provider.Claude:
+		if code == "" {
+			code = upstreamErr.Error.Type
+		}
+
+	case provider.Brave:
+		message = upstreamErr.Error.Detail
 	}
 
 	retry := false
@@ -104,7 +105,7 @@ func (c *APIClient) handleUpstreamError(
 	providerRetryCode := c.endpoints[name].ErrorCode
 
 	switch {
-	case len(providerRetryCode) > 0:
+	case decoderErr == nil && len(providerRetryCode) > 0:
 
 		retryable := slices.Contains(providerRetryCode, code)
 
@@ -145,10 +146,16 @@ func (c *APIClient) handleUpstreamError(
 		}
 		return true, nil
 	}
+	if code == "" {
+		code = "upstream_error"
+	}
+	if message == "" {
+		message = "unknown error"
+	}
 
 	return false, &exceptions.GatewayError{
-		Message:    fmt.Sprintf("UpstreamError, provider: %s, baseErrMsg: %s", name, upstreamErr.Error.Message),
-		Code:       "upstream_error",
+		Message:    fmt.Sprintf("UpstreamError, provider: %s, baseErrMsg: %s", name, message),
+		Code:       code,
 		HTTPStatus: statusCode,
 	}
 

@@ -99,6 +99,13 @@ func (t *ToolsCore) registerLocalFunc() error {
 
 	for _, tool := range rawTool {
 		schema, err := tool.MetaData()
+
+		dataBytes, err := json.Marshal(schema, jsontext.WithIndent("    "))
+		if err != nil {
+			fmt.Println(err)
+		}
+		fmt.Println(string(dataBytes))
+
 		if err != nil {
 			return err
 		}
@@ -125,6 +132,7 @@ func (t *ToolsCore) registerLocalFunc() error {
 			geminiSchema,
 		)
 		t.localFuncList[provider.Gemini] = append(t.localFuncList[provider.Gemini], name)
+
 	}
 
 	return nil
@@ -191,7 +199,11 @@ func buildErrorText(toolName string, errCode int, rootCase string) jsontext.Valu
 	return errValue
 }
 
-func (t *ToolsCore) ExecuteFunc(state *toolcalls.ToolCallState, ctx context.Context, webuiHeader frontend.HeadersMeta) {
+func (t *ToolsCore) ExecuteFunc(
+	state *toolcalls.ToolCallState,
+	ctx context.Context,
+	webuiHeader frontend.HeadersMeta) {
+
 	deps := &ToolDeps{
 		DB:      t.DB,
 		Context: ctx,
