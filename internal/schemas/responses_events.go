@@ -44,10 +44,14 @@ type ResponseMetrics struct {
 	CreatedAt int64  `json:"created_at"`
 	Model     string `json:"model"`
 	Usage     struct {
-		InputTokens  int64          `json:"input_tokens"`
-		OutputTokens int64          `json:"output_tokens"`
-		TotalTokens  int64          `json:"total_tokens"`
-		ExtraUsage   jsontext.Value `json:",embed"`
+		InputTokens        int64 `json:"input_tokens"`
+		OutputTokens       int64 `json:"output_tokens"`
+		TotalTokens        int64 `json:"total_tokens"`
+		InputTokensDetails struct {
+			CachedTokens int64          `json:"cached_tokens"`
+			ExtraUsage   jsontext.Value `json:",embed"`
+		} `json:"input_tokens_details"`
+		ExtraUsage jsontext.Value `json:",embed"`
 	} `json:"usage"`
 }
 

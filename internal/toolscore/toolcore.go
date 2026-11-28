@@ -6,6 +6,8 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"go-ai-gateway/internal/apiclient"
+	"go-ai-gateway/internal/configstore"
 	"go-ai-gateway/internal/database"
 	"go-ai-gateway/internal/frontend"
 	"go-ai-gateway/internal/provider"
@@ -18,10 +20,12 @@ import (
 )
 
 type ToolDeps struct {
-	DB      *database.DBStore
-	Context context.Context
-	Headers frontend.HeadersMeta
-	Loc     *time.Location
+	DB           *database.DBStore
+	Context      context.Context
+	Headers      frontend.HeadersMeta
+	Loc          *time.Location
+	searchConfig configstore.WebSearchConfig
+	client       *apiclient.APIClient
 }
 
 type ToolsCore struct {
@@ -30,14 +34,27 @@ type ToolsCore struct {
 	localFuncList map[provider.Name][]string
 	DB            *database.DBStore
 	Loc           *time.Location
+	client        *apiclient.APIClient
+
+	searchConfig   configstore.WebSearchConfig
+	providerConfig map[provider.Name]configstore.ProviderConfig
 }
 
-func NewToolsCore(db *database.DBStore) (*ToolsCore, error) {
+func NewToolsCore(
+	db *database.DBStore,
+	globalConfig configstore.GlobalConfig,
+	client *apiclient.APIClient,
+) (*ToolsCore, error) {
+
 	t := &ToolsCore{
 		funcMapping:   make(map[string]LocalTool),
 		localFunc:     make(map[provider.Name][]map[string]jsontext.Value),
 		localFuncList: make(map[provider.Name][]string),
 		DB:            db,
+		client:        client,
+
+		searchConfig:   globalConfig.WebSearch,
+		providerConfig: globalConfig.ProviderMap,
 	}
 
 	loc, err := time.LoadLocation("Asia/Shanghai")
@@ -55,15 +72,20 @@ func NewToolsCore(db *database.DBStore) (*ToolsCore, error) {
 
 func (t *ToolsCore) GetLocalTool(name provider.Name) ([]map[string]jsontext.Value, error) {
 	var tools []map[string]jsontext.Value
+	var nativeTools []map[string]jsontext.Value
 
 	switch name {
 	case provider.Claude:
 		return nil, fmt.Errorf("not support Claude, 网关发生业务穿透事件")
 	case provider.Openai:
 		tools = t.localFunc[provider.Openai]
+		nativeTools = append(nativeTools, map[string]jsontext.Value{
+			"type": jsontext.Value(`"web_search"`),
+		})
+
 	case provider.Gemini:
-		tools = slices.Clone(t.localFunc[provider.Gemini])
-		tools = append(tools, map[string]jsontext.Value{
+		tools = t.localFunc[provider.Gemini]
+		nativeTools = append(nativeTools, map[string]jsontext.Value{
 			"type":         jsontext.Value(`"google_search"`),
 			"search_types": jsontext.Value(`["web_search"]`),
 		})
@@ -74,6 +96,16 @@ func (t *ToolsCore) GetLocalTool(name provider.Name) ([]map[string]jsontext.Valu
 
 	if tools == nil {
 		return nil, fmt.Errorf("tools not found for %s", name)
+	}
+
+	config, ok := t.providerConfig[name]
+	if !ok {
+		return nil, fmt.Errorf("%s not found for %s", name, name)
+	}
+
+	tools = slices.Clone(tools)
+	if config.EnableNativeWebSearch {
+		tools = append(tools, nativeTools...)
 	}
 
 	return tools, nil
@@ -96,16 +128,12 @@ func (t *ToolsCore) registerLocalFunc() error {
 		UsageTool{},
 		GetTime{},
 	}
+	if t.searchConfig.Name != "" {
+		rawTool = append(rawTool, WebSearch{})
+	}
 
 	for _, tool := range rawTool {
 		schema, err := tool.MetaData()
-
-		dataBytes, err := json.Marshal(schema, jsontext.WithIndent("    "))
-		if err != nil {
-			fmt.Println(err)
-		}
-		fmt.Println(string(dataBytes))
-
 		if err != nil {
 			return err
 		}
@@ -205,10 +233,12 @@ func (t *ToolsCore) ExecuteFunc(
 	webuiHeader frontend.HeadersMeta) {
 
 	deps := &ToolDeps{
-		DB:      t.DB,
-		Context: ctx,
-		Headers: webuiHeader,
-		Loc:     t.Loc,
+		DB:           t.DB,
+		Context:      ctx,
+		Headers:      webuiHeader,
+		Loc:          t.Loc,
+		searchConfig: t.searchConfig,
+		client:       t.client,
 	}
 
 	for i, tool := range state.Local {

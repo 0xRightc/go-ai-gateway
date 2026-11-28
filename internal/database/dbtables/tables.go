@@ -22,6 +22,7 @@ type UserUsage struct {
 	InputTokens  int64 `gorm:"column:input_tokens"`
 	OutputTokens int64 `gorm:"column:output_tokens"`
 	TotalTokens  int64 `gorm:"column:total_tokens"`
+	CachedTokens int64 `gorm:"column:cached_tokens;not null;default:0"`
 }
 
 func (*UserUsage) TableName() string {
@@ -72,6 +73,7 @@ func BuilderPersistData(
 			InputTokens:  response.Response.Usage.InputTokens,
 			OutputTokens: response.Response.Usage.OutputTokens,
 			TotalTokens:  response.Response.Usage.TotalTokens,
+			CachedTokens: response.Response.Usage.InputTokensDetails.CachedTokens,
 		},
 	}
 

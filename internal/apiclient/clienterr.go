@@ -42,7 +42,6 @@ func shouldRetryTransport(err error) bool {
 
 type providerError struct {
 	Error struct {
-		Detail  string `json:"detail"`
 		Message string `json:"message"`
 		Code    string `json:"code"`
 
@@ -94,9 +93,6 @@ func (c *APIClient) handleUpstreamError(
 		if code == "" {
 			code = upstreamErr.Error.Type
 		}
-
-	case provider.Brave:
-		message = upstreamErr.Error.Detail
 	}
 
 	retry := false

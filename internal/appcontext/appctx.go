@@ -60,7 +60,7 @@ func NewAppCtx() *AppCtx {
 	}
 	ctx.GormDB = gormDB
 
-	toolCore, err := toolscore.NewToolsCore(ctx.GormDB)
+	toolCore, err := toolscore.NewToolsCore(ctx.GormDB, settings.GlobalConfig, ctx.Client)
 	if err != nil {
 		panic(fmt.Errorf("localTool core 引导失败 %w", err))
 	}

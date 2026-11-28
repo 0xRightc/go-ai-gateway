@@ -21,18 +21,26 @@ type GeminiUsage struct {
 	TotalTokens       int64 `json:"total_tokens"`
 	TotalInputTokens  int64 `json:"total_input_tokens"`
 	TotalOutputTokens int64 `json:"total_output_tokens"`
-	RawPromptTokens   int64 `json:"raw_prompt_token"`
+	TotalCachedTokens int64 `json:"total_cached_tokens"`
+
+	RawPromptTokens int64 `json:"raw_prompt_token"`
 }
 
 func (u GeminiUsage) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return json.MarshalEncode(enc, struct {
-		InputTokens  int64 `json:"input_tokens"`
-		OutputTokens int64 `json:"output_tokens"`
-		TotalTokens  int64 `json:"total_tokens"`
+		InputTokens        int64 `json:"input_tokens"`
+		OutputTokens       int64 `json:"output_tokens"`
+		TotalTokens        int64 `json:"total_tokens"`
+		InputTokensDetails struct {
+			CachedTokens int64 `json:"cached_tokens"`
+		} `json:"input_tokens_details"`
 	}{
 		InputTokens:  u.TotalInputTokens,
 		OutputTokens: u.TotalOutputTokens,
 		TotalTokens:  u.TotalTokens,
+		InputTokensDetails: struct {
+			CachedTokens int64 `json:"cached_tokens"`
+		}{CachedTokens: u.TotalCachedTokens},
 	})
 }
 

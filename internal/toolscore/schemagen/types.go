@@ -33,6 +33,7 @@ type JSONSchema struct {
 	Type        FieldMeta             `json:"type"`
 	Description string                `json:"description,omitzero"`
 	Properties  map[string]JSONSchema `json:"properties,omitzero"`
+	Enum        []any                 `json:"enum,omitzero"`
 	Items       *JSONSchema           `json:"items,omitzero"`
 	Required    []string              `json:"required,omitzero"`
 	Addition    *bool                 `json:"additionalProperties,omitzero"`

@@ -81,22 +81,46 @@ frontend:
 # Web Search (Optional)
 # ============================================================
 #
-# Enables external web retrieval capabilities.
+# Enables external web search capabilities for models.
 #
 # name:
 #   The search provider used by the Gateway.
 #
 #   Supported search providers:
-#     - brave
+#     - parallel
+#
+# base_url:
+#   The API endpoint of the search provider.
+#
+# max_results (Optional):
+#   The maximum number of search results returned per request.
+#   If omitted, the provider's default behavior is used.
+#
+# max_chars_total (Optional):
+#   The maximum total number of characters across search excerpts.
+#   This parameter controls the amount of retrieved content,
+#   not the number of model tokens.
+#   If omitted, the provider determines the appropriate limit.
+#
+# Search queries, retrieval objectives, date filters, and search
+# modes are dynamically determined by the model at runtime.
+#
+# When native web search is available, models are instructed to
+# prioritize native search and use external search as a supplement.
 #
 # To enable web search, uncomment the following section and
 # configure the corresponding API credentials.
 #
-# Omit this section if web search is not required.
-# brave search APIReference：https://api-dashboard.search.brave.com/api-reference/ai/llm_context/post
-
+# Omit this section if external web search is not required.
+#
+# Parallel API Documentation:
+#   https://docs.parallel.ai/
+#
 # web_search:
-#   name: "brave"
+#   name: "parallel"
+#   base_url: "https://api.parallel.ai/v1/search"
+#   max_results: 5
+#   max_chars_total: 20000
 
 
 # ============================================================

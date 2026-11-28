@@ -47,7 +47,11 @@ type FrontEndConfig struct {
 type WebSearchConfig struct {
 	Name    provider.Name `yaml:"name"`
 	BaseURL string        `yaml:"base_url"`
-	ApiKey  string        `yaml:"-"`
+
+	MaxResults    *int64 `yaml:"max_results"`
+	MaxCharsTotal *int64 `yaml:"max_chars_total"`
+
+	ApiKey string `yaml:"-"`
 }
 
 type ModelPattern []*regexp.Regexp
@@ -72,9 +76,10 @@ func (m *ModelPattern) UnmarshalYAML(node *yaml.Node) error {
 }
 
 type ProviderConfig struct {
-	BaseURL   string       `yaml:"base_url"`
-	Models    ModelPattern `yaml:"models"`
-	ErrorCode []string     `yaml:"error_code"`
+	BaseURL               string       `yaml:"base_url"`
+	EnableNativeWebSearch bool         `yaml:"enable_native_web_search"`
+	Models                ModelPattern `yaml:"models"`
+	ErrorCode             []string     `yaml:"error_code"`
 
 	ApiKey  string      `yaml:"-"`
 	Headers http.Header `yaml:"-"`

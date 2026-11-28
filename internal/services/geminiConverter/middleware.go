@@ -324,11 +324,7 @@ func NonStreamMW(resp io.ReadCloser) ([]byte, error) {
 }
 
 func (m *GeminiMiddleware) ConvertRun(line []byte) ([]byte, bool, error) {
-	if len(bytes.TrimSpace(line)) == 0 {
-		return nil, false, nil
-	}
-
-	if bytes.HasPrefix(line, []byte("event:")) {
+	if !bytes.HasPrefix(line, []byte("data:")) {
 		return nil, false, nil
 	}
 

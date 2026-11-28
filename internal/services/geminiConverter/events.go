@@ -495,7 +495,8 @@ type GeminiInteraction struct {
 	Created int64       `json:"created_at"`
 }
 
-// 此处GeminiUsage借用nonStream struct 的反序列化钩子实现别名和映射,详细逻辑查看nonStream 实现
+// 流式与非流式响应共用 GeminiUsage，
+// 通过 MarshalJSONTo 统一完成 Usage 到 OpenAI Responses 协议的映射。
 
 type GeminiComplete struct {
 	Interaction GeminiInteraction `json:"interaction"`

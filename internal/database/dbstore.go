@@ -100,10 +100,11 @@ func (d *DBStore) GetLatestChatRecord(headers frontend.HeadersMeta, ctx context.
 }
 
 type UsageSummary struct {
-	Model       string `json:"model"`
-	TotalInput  int64  `json:"total_input"`
-	TotalOutput int64  `json:"total_output"`
-	TotalTokens int64  `json:"total_tokens"`
+	Model        string `json:"model"`
+	TotalInput   int64  `json:"total_input"`
+	TotalOutput  int64  `json:"total_output"`
+	TotalTokens  int64  `json:"total_tokens"`
+	CachedTokens int64  `json:"cached_tokens"`
 }
 
 func (d *DBStore) GetUsageConsume(userID string, strat int64, end int64, ctx context.Context) ([]UsageSummary, error) {
@@ -113,7 +114,8 @@ func (d *DBStore) GetUsageConsume(userID string, strat int64, end int64, ctx con
                model,
                SUM(input_tokens) AS total_input,
                SUM(output_tokens) AS total_output,
-               SUM(total_tokens) AS total_tokens
+               SUM(total_tokens) AS total_tokens,
+               SUM(cached_tokens) AS cached_tokens
         `).
 		Where("user_id = ? AND created_at >= ? AND created_at <= ?", userID, strat, end).
 		Group("model").Find(ctx)

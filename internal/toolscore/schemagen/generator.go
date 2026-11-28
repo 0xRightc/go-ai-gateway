@@ -2,37 +2,129 @@ package schemagen
 
 import (
 	"fmt"
+	"math"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 )
 
 /*
-Package schemagen 是 GAI (Go AI Gateway) 内部的工具参数 Schema 生成模块。
+Package schemagen is an internal module for generating tool-parameter
+schemas in GAI (Go AI Gateway).
 
-该模块基于 Go 类型反射与 Struct Tag，递归构建面向 AI Function
-Calling 协议的 JSON Schema，而非通用 JSON Schema 生成器。
+Based on Go type reflection and struct tags, the module recursively builds
+JSON Schema for AI Function Calling protocols. It is not a general-purpose
+JSON Schema generator.
 
-设计上优先考虑 OpenAI、Gemini 等 AI Provider 的协议约束及实际
-业务需求，而非完整覆盖 JSON Schema 标准或 Go 类型系统。
+The design prioritizes the protocol constraints and practical requirements
+of AI providers such as OpenAI and Gemini, rather than full coverage of the
+JSON Schema standard or the Go type system.
 
-设计约定：
-  - 仅支持明确纳入内部协议的类型，不保证支持所有 Go 类型。
-  - 不支持的类型直接返回错误，不进行隐式转换或语义降级。
-  - Struct Tag 仅作用于当前字段，不向递归子节点传播。
-  - 数组元素节点默认不可为 null，且不独立提取字段元信息。
-  - Nullable 与 Required 相互独立，允许 null 不代表允许字段缺失。
-  - 所有 Object 节点均禁止额外属性，以满足 Strict Schema 约束。
+Design conventions:
+  - Only types explicitly included in the internal protocol are supported;
+    support for all Go types is not guaranteed.
+  - Unsupported types return an error directly, with no implicit conversion
+    or semantic fallback.
+  - Struct tags apply only to the current field and are not propagated to
+    recursively generated child nodes.
+  - Array element nodes are non-nullable by default and do not independently
+    extract field metadata.
+  - Nullable and Required are independent: allowing null does not mean a
+    field may be omitted.
+  - All Object nodes disallow additional properties to satisfy strict-schema
+    requirements.
 
-模块仅负责工具参数 Schema 树的构建，不负责完整 Function Tool
-协议的封装。工具名称、工具描述、strict 及其他 Provider 特有字段，
-均由上层模块负责。
+  - Enum constraints are supported only for scalar field types.
+  Enum values are parsed according to the underlying Go kind
+  and numeric bit size of the field.
+  - Enum values are comma-separated, with surrounding whitespace
+  trimmed and empty entries ignored.
+  - Duplicate enum values are rejected after type conversion.
+  - Nullable fields with enum constraints automatically include
+  JSON null as an allowed enum value.
+  - Non-finite floating-point values are not supported.
 
-当前实现有意收窄 Schema 的表达能力，其目标是充分满足 GAI 的
-工具调用需求，而非追求标准协议的完整实现。
+This module is responsible only for building the tool-parameter schema tree.
+It does not construct the complete Function Tool protocol. Tool names,
+descriptions, strict mode, and other provider-specific fields are handled
+by higher-level modules.
 
-除非存在明确的业务需求，否则不应为潜在的类型或协议能力提前扩展。
+The schema's expressive power is intentionally limited to meet GAI's tool
+calling requirements, rather than to provide a complete implementation of
+the standard protocol.
+
+Do not add support for potential types or protocol capabilities in advance
+unless there is a clear business need.
 */
+
+func ExtractEnum(kind reflect.StructField) ([]any, error) {
+	var result []any
+	enum, ok := kind.Tag.Lookup("enum")
+	if !ok {
+		return result, nil
+	}
+
+	for e := range strings.SplitSeq(enum, ",") {
+		e = strings.TrimSpace(e)
+		if e == "" {
+			continue
+		}
+
+		var newE any
+
+		switch kind.Type.Kind() {
+		case reflect.String:
+			newE = e
+
+		case reflect.Int, reflect.Int8, reflect.Int16,
+			reflect.Int32, reflect.Int64:
+			data, err := strconv.ParseInt(e, 10, kind.Type.Bits())
+			if err != nil {
+				return nil, err
+			}
+			newE = data
+
+		case reflect.Uint, reflect.Uint8, reflect.Uint16,
+			reflect.Uint32, reflect.Uint64:
+			data, err := strconv.ParseUint(e, 10, kind.Type.Bits())
+			if err != nil {
+				return nil, err
+			}
+			newE = data
+
+		case reflect.Float32, reflect.Float64:
+			data, err := strconv.ParseFloat(e, kind.Type.Bits())
+			if err != nil {
+				return nil, err
+			}
+
+			if math.IsNaN(data) || math.IsInf(data, 0) {
+				return nil, fmt.Errorf("invalid enum number %q", e)
+			}
+
+			newE = data
+
+		case reflect.Bool:
+			data, err := strconv.ParseBool(e)
+			if err != nil {
+				return nil, err
+			}
+			newE = data
+
+		default:
+			return nil, fmt.Errorf("invalid enum value %s", enum)
+		}
+
+		if slices.Contains(result, newE) {
+			return nil, fmt.Errorf("duplicate enum value %q", e)
+		}
+
+		result = append(result, newE)
+	}
+
+	return result, nil
+}
 
 func ExtractMeta(field reflect.StructField) (FieldMeta, error) {
 	objKey, ok := field.Tag.Lookup("json")
@@ -128,6 +220,15 @@ func ExecutionUnit(instanceType reflect.Type) (JSONSchema, error) {
 			continue
 		}
 
+		enumData, err := ExtractEnum(field)
+		if err != nil {
+			return JSONSchema{}, err
+		}
+
+		if fieldMeta.Nullable && len(enumData) > 0 {
+			enumData = append(enumData, nil)
+		}
+
 		schema, err := DispatcherUnit(field.Type)
 		if err != nil {
 			return JSONSchema{}, err
@@ -136,9 +237,11 @@ func ExecutionUnit(instanceType reflect.Type) (JSONSchema, error) {
 		schema.Description = fieldMeta.Description
 		schema.Type.Nullable = fieldMeta.Nullable
 		schema.Type.Description = fieldMeta.Description
+		schema.Enum = enumData
 
 		properties[fieldMeta.Name] = schema
 
+		// This follows the OpenAI specification, not the JSON Schema standard.
 		required = append(required, fieldMeta.Name)
 
 	}

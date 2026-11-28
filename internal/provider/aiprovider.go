@@ -40,7 +40,7 @@ func (n *Name) IsSupported() bool {
 }
 
 const (
-	Brave    Name = "brave"
+	Parallel Name = "parallel"
 	Openai   Name = "openai"
 	Claude   Name = "claude"
 	Gemini   Name = "gemini"
@@ -49,7 +49,7 @@ const (
 )
 
 var SupportedProvider = map[Name]Capability{
-	Brave:    WebSearch,
+	Parallel: WebSearch,
 	Openai:   LLM,
 	Claude:   LLM,
 	Gemini:   LLM,

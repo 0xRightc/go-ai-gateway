@@ -73,9 +73,9 @@ func (c *APIClient) initClient(settings *configstore.Settings) {
 	}
 
 	switch searchConfig.Name {
-	case provider.Brave:
+	case provider.Parallel:
 		headers.Del("Authorization")
-		headers.Set("x-subscription-token", searchConfig.ApiKey)
+		headers.Set("x-api-key", searchConfig.ApiKey)
 	}
 
 	c.endpoints[searchConfig.Name] = endpoint{
