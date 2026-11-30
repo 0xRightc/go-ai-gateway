@@ -1,17 +1,21 @@
 package main
 
 import (
+	"context"
 	"errors"
-	"fmt"
 	"go-ai-gateway/internal/appcontext"
 	"go-ai-gateway/internal/routers"
 	"go-ai-gateway/internal/servicesCache"
 	"log/slog"
 	"net/http"
+	"os"
+	"os/signal"
+	"sync"
+	"syscall"
 	"time"
 )
 
-func routerMount(appCtx *appcontext.AppCtx) error {
+func routerMount(appCtx *appcontext.AppCtx) *http.Server {
 	handler := routers.Register(appCtx)
 
 	server := &http.Server{
@@ -20,34 +24,67 @@ func routerMount(appCtx *appcontext.AppCtx) error {
 		ReadHeaderTimeout: 15 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-
-	slog.Info("HTTP server listening", "addr", server.Addr)
-	err := server.ListenAndServe()
-	if err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return fmt.Errorf("http server listen err: %w", err)
-	}
-
-	return nil
+	return server
 }
 
 func main() {
-	appCtx := appcontext.NewAppCtx()
-	slog.Info("starting go-ai-gateway")
+	slog.Info("starting GAIG")
+	var wg sync.WaitGroup
+	sigCtx, stop := signal.NotifyContext(
+		context.Background(),
+		os.Interrupt,
+		syscall.SIGTERM,
+	)
+	defer stop()
 
-	defer func() {
-		if err := appCtx.GormDB.CloseDB(); err != nil {
-			slog.Error("failed to close db connection", "err", err)
-		}
+	slog.Info("initializing application context")
+	appCtx, err := appcontext.NewAppCtx()
+	if err != nil {
+		slog.Error("application initialization failed", "err", err)
+		return
+	}
+	defer appCtx.SafeCloser()
 
-		appCtx.LogClose()
+	server := routerMount(appCtx)
+	errChan := make(chan error, 1)
+
+	slog.Info("starting HTTP server", "addr", server.Addr)
+	go func() {
+		errChan <- server.ListenAndServe()
 	}()
 
-	go servicesCache.StartClearUpToolCache()
+	wg.Go(func() {
+		servicesCache.StartClearUpToolCache(sigCtx)
+	})
 
-	err := routerMount(appCtx)
-	if err != nil {
-		slog.Error("router Mount", "error", err)
-		panic(err)
+	dbClearHandler := appCtx.GormDB.DBClearUp(sigCtx, appCtx.Settings.GlobalConfig.ProviderMap)
+	if dbClearHandler != nil {
+		wg.Go(dbClearHandler)
 	}
+
+	select {
+	case <-sigCtx.Done():
+		slog.Info("shutdown signal received")
+
+	case err := <-errChan:
+		if !errors.Is(err, http.ErrServerClosed) {
+			slog.Error("HTTP server failed", "err", err)
+		}
+	}
+	stop()
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	slog.Info("initiating graceful shutdown", "timeout", 10*time.Second)
+	defer cancel()
+
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		slog.Error("graceful shutdown failed", "err", err)
+
+		if err := server.Close(); err != nil {
+			slog.Error("force shutdown failed", "err", err)
+		}
+	}
+
+	wg.Wait()
 
 }

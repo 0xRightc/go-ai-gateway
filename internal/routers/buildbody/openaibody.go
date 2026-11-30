@@ -34,14 +34,19 @@ func verifyInput(input []map[string]any) error {
 	return nil
 }
 
-const respTTL = 28 * 24 * time.Hour
-
 func GetLastRespID(
 	input []map[string]any,
 	name provider.Name,
 	db *database.DBStore,
 	ctx context.Context,
-	webuiCtx frontend.HeadersMeta) ([]map[string]any, string, error) {
+	webuiCtx frontend.HeadersMeta,
+	stateTTL *uint64,
+) ([]map[string]any, string, error) {
+	if stateTTL == nil {
+		return input, "", nil
+	}
+
+	respTTL := time.Duration(*stateTTL) * 24 * time.Hour
 
 	result, err := db.GetLatestChatRecord(webuiCtx, ctx)
 	if err != nil {
@@ -88,7 +93,7 @@ func BuildOpenaiBody(
 	body io.ReadCloser,
 	webuiCtx frontend.HeadersMeta,
 	ctx context.Context) (schemas.Request, error) {
-
+	providerConfig := appCtx.Settings.GetProviderConfig(provider.Openai)
 	newDto := schemas.NewOpenAIReqDTO()
 
 	err := json.UnmarshalRead(body, newDto)
@@ -100,7 +105,7 @@ func BuildOpenaiBody(
 		return schemas.Request{}, fmt.Errorf("model is empty, model非法输入")
 	}
 
-	if err = infra.VerifyIllegalModel(newDto.Model, appCtx.Settings.GetProviderConfig(provider.Openai)); err != nil {
+	if err = infra.VerifyIllegalModel(newDto.Model, providerConfig); err != nil {
 		return schemas.Request{}, err
 	}
 
@@ -134,6 +139,7 @@ func BuildOpenaiBody(
 			appCtx.GormDB,
 			ctx,
 			webuiCtx,
+			providerConfig.StateTTLDays,
 		)
 		if err != nil {
 			return schemas.Request{}, err

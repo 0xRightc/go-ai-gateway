@@ -3,13 +3,18 @@ package schemas
 import "encoding/json/jsontext"
 
 /*
-800K ≈ GPT-6 系列 1,050,000 Token 上下文窗口的 76%。
+Automatic context compaction is intentionally disabled by default.
 
-当前目标模型采用统一压缩阈值，暂不引入 YAML 动态配置，
-避免为单一参数增加额外的配置维护成本。
+Given the large context windows of the target models and the availability
+of automatic prompt caching, compaction is not necessarily more cost-effective
+and may compromise historical context fidelity.
 
-未来若接入上下文窗口较小的模型，或需要按模型区分压缩策略，
-再考虑调整为模型级配置。
+The implementation is retained as an optional capability rather than a
+default gateway behavior. Users who require automatic compaction may
+enable it and adjust the threshold directly in the source code.
+
+No YAML configuration is introduced at this stage, as there is currently
+no practical need for runtime-configurable compaction policies.
 */
 const defaultThreshold = 800_000
 
@@ -51,11 +56,11 @@ type OpenAIRespDTO struct {
 
 func NewOpenAIReqDTO() *OpenAIRespDTO {
 	return &OpenAIRespDTO{
-		Instructions:      SystemPrompt,
-		Tools:             make([]map[string]jsontext.Value, 0),
-		Input:             make([]map[string]any, 0),
-		Store:             true,
-		ToolChoice:        "auto",
-		ContextManagement: NewCompactThreshold(),
+		Instructions: SystemPrompt,
+		Tools:        make([]map[string]jsontext.Value, 0),
+		Input:        make([]map[string]any, 0),
+		Store:        true,
+		ToolChoice:   "auto",
+		//ContextManagement: NewCompactThreshold(),
 	}
 }

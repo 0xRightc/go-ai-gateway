@@ -39,6 +39,15 @@ func (n *Name) IsSupported() bool {
 	return ok
 }
 
+func (n *Name) SupportsStateful() bool {
+	switch *n {
+	case Gemini, Openai, Xai:
+		return true
+	default:
+		return false
+	}
+}
+
 const (
 	Parallel Name = "parallel"
 	Openai   Name = "openai"

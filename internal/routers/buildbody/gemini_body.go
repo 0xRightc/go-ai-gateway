@@ -58,14 +58,18 @@ func buildStatefulInput(input []InputItemToGemini) []InputItemToGemini {
 // 结合自身API 情况进行动态调整，55天不是标准固定,是属于付费层级的默认天数,若在控制台修改了时间,需进行相对应的更改
 // store: true 该键在不传的情况下默认为true,若显式设置为False,model后端依然会返回interactionID,但不再具有持久性,无法状态续接
 // openAI 有状态相似
-const interactionTTL = 53 * 24 * time.Hour
-
 func getLastInteractionID(
 	newDto GeminiResponse,
 	header frontend.HeadersMeta,
 	ctx context.Context,
 	db *database.DBStore,
+	stateTTL *uint64,
 ) (GeminiResponse, error) {
+	if stateTTL == nil {
+		return newDto, nil
+	}
+
+	interactionTTL := time.Duration(*stateTTL) * 24 * time.Hour
 
 	record, err := db.GetLatestChatRecord(header, ctx)
 	if err != nil {
@@ -130,7 +134,7 @@ func BuildGeminiBody(
 	body io.ReadCloser,
 	webuiCtx frontend.HeadersMeta,
 	ctx context.Context) (schemas.Request, error) {
-
+	providerConfig := appCtx.Settings.GetProviderConfig(provider.Gemini)
 	newDto := NewGeminiResponse()
 
 	if err := json.UnmarshalRead(body, &newDto); err != nil {
@@ -178,7 +182,11 @@ func BuildGeminiBody(
 			newDto.Stream = true
 		}
 
-		dto, err := getLastInteractionID(newDto, requestDto.WebUIHeaders, requestDto.ReqCtx, appCtx.GormDB)
+		dto, err := getLastInteractionID(
+			newDto, requestDto.WebUIHeaders,
+			requestDto.ReqCtx, appCtx.GormDB,
+			providerConfig.StateTTLDays,
+		)
 		if err != nil {
 			return schemas.Request{}, err
 		}

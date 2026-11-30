@@ -61,6 +61,39 @@ func (s *Settings) loadGlobalConfig() error {
 	return nil
 }
 
+func ValidateState(name provider.Name, config ProviderConfig) error {
+	if (config.StateTTLDays == nil) != (config.StateRetentionDays == nil) {
+		return fmt.Errorf("both state fields must be configured together")
+	}
+
+	if !name.SupportsStateful() &&
+		(config.StateTTLDays != nil || config.StateRetentionDays != nil) {
+
+		return fmt.Errorf(
+			"provider %q does not support state configuration", name,
+		)
+	}
+
+	if config.StateTTLDays == nil {
+		return nil
+	}
+
+	TTL := *config.StateTTLDays
+	Retention := *config.StateRetentionDays
+
+	switch {
+	case (TTL == 0 || TTL >= 100) || (Retention == 0 || Retention >= 100):
+		return fmt.Errorf("the valid range for `state_ttl_days` and `state_retention_days` is 1–99")
+
+	case TTL >= Retention:
+		return fmt.Errorf("state_ttl_days must be less than state_retention_days")
+
+	}
+
+	return nil
+
+}
+
 func (s *Settings) validateKey(keyMap map[string]string) error {
 	for name, value := range keyMap {
 		if name == "gateway" {
@@ -115,6 +148,10 @@ func (s *Settings) validateKey(keyMap map[string]string) error {
 
 		if value.BaseURL == "" || value.ApiKey == "" {
 			return fmt.Errorf("provider %q Incomplete configuration", name)
+		}
+
+		if err := ValidateState(name, value); err != nil {
+			return fmt.Errorf("provider %q invalid state configuration: %w", name, err)
 		}
 
 	}

@@ -1,6 +1,7 @@
 package servicesCache
 
 import (
+	"context"
 	"fmt"
 	"go-ai-gateway/internal/services/toolcalls"
 	"log/slog"
@@ -37,13 +38,17 @@ func clearExpiredToolCache() {
 	})
 }
 
-func StartClearUpToolCache() {
-	// 当前无进程级CTX，不做ctx监控
-
+func StartClearUpToolCache(ctx context.Context) {
 	ticker := time.NewTicker(360 * time.Second)
 	defer ticker.Stop()
-	for range ticker.C {
-		clearExpiredToolCache()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+
+		case <-ticker.C:
+			clearExpiredToolCache()
+		}
 	}
 }
 

@@ -3,12 +3,17 @@ package database
 import (
 	"context"
 	"fmt"
+	"go-ai-gateway/internal/configstore"
 	"go-ai-gateway/internal/database/dbtables"
 	"go-ai-gateway/internal/frontend"
+	"go-ai-gateway/internal/provider"
+	"log/slog"
 	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
+	"time"
 
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -134,4 +139,76 @@ func (d *DBStore) CloseDB() error {
 	}
 
 	return sqlDB.Close()
+}
+
+type cleanupItem struct {
+	Name      provider.Name
+	Retention time.Duration
+}
+
+func (d *DBStore) Cleanup(items []cleanupItem, ctx context.Context) {
+	defer func() {
+		if p := recover(); p != nil {
+			slog.Error("database cleanup panic",
+				"panic", p,
+				"stack", string(debug.Stack()),
+			)
+		}
+	}()
+
+	now := time.Now()
+	for _, item := range items {
+		cutoff := now.Add(-item.Retention).Unix()
+		_, err := gorm.G[dbtables.ChatRecord](d.GormDB).
+			Where("provider = ? and created_at <= ?", item.Name, cutoff).
+			Delete(ctx)
+		if err != nil {
+			slog.Error("database cleanup failed", "provider", item.Name, "err", err)
+		}
+	}
+}
+
+func (d *DBStore) DBClearUp(
+	ctx context.Context,
+	providerConfig map[provider.Name]configstore.ProviderConfig,
+) func() {
+
+	cleanupItems := make([]cleanupItem, 0)
+
+	for name, config := range providerConfig {
+		if config.StateRetentionDays == nil {
+			continue
+		}
+
+		retention := time.Duration(*config.StateRetentionDays) * time.Hour * 24
+		cleanupItems = append(cleanupItems, cleanupItem{
+			Name:      name,
+			Retention: retention,
+		})
+	}
+
+	if len(cleanupItems) == 0 {
+		return nil
+	}
+
+	return func() {
+		d.Cleanup(cleanupItems, ctx)
+
+		ticker := time.NewTicker(168 * time.Hour)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-ctx.Done():
+
+				return
+
+			case <-ticker.C:
+				d.Cleanup(cleanupItems, ctx)
+			}
+
+		}
+
+	}
+
 }

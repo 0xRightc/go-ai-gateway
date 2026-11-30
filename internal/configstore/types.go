@@ -80,6 +80,8 @@ type ProviderConfig struct {
 	EnableNativeWebSearch bool         `yaml:"enable_native_web_search"`
 	Models                ModelPattern `yaml:"models"`
 	ErrorCode             []string     `yaml:"error_code"`
+	StateTTLDays          *uint64      `yaml:"state_ttl_days"`
+	StateRetentionDays    *uint64      `yaml:"state_retention_days"`
 
 	ApiKey  string      `yaml:"-"`
 	Headers http.Header `yaml:"-"`

@@ -29,6 +29,9 @@ provider:
     base_url: "https://api.openai.com"
     enable_native_web_search: false
 
+    state_ttl_days: 28
+    state_retention_days: 45
+
     models:
       - "^gpt-[6-9](\\.[0-9]+)?-luna$"
       - "^gpt-[6-9](\\.[1-9]+)-terra$"
@@ -48,6 +51,9 @@ provider:
   gemini:
     base_url: "https://generativelanguage.googleapis.com"
     enable_native_web_search: true
+
+    state_ttl_days: 53
+    state_retention_days: 70
 
     models:
       - "^gemini-[4-9](\\.[0-9])?-hydrogen$"

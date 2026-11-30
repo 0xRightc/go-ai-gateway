@@ -8,6 +8,8 @@ import (
 	"go-ai-gateway/internal/infra"
 	"go-ai-gateway/internal/models"
 	"go-ai-gateway/internal/toolscore"
+	"log/slog"
+	"slices"
 )
 
 type AppCtx struct {
@@ -19,32 +21,47 @@ type AppCtx struct {
 	GormDB        *database.DBStore
 	ToolCore      *toolscore.ToolsCore
 
-	LogClose func()
+	safeClose []func() error
 }
 
-func NewAppCtx() *AppCtx {
+func (ctx *AppCtx) SafeCloser() {
+	slog.Info("releasing application resources")
+	for _, fn := range slices.Backward(ctx.safeClose) {
+		if err := fn(); err != nil {
+			slog.Error("resource cleanup failed", "err", err)
+			continue
+		}
+	}
+}
+
+func NewAppCtx() (_ *AppCtx, err error) {
 	ctx := &AppCtx{}
+	defer func() {
+		if err != nil {
+			ctx.SafeCloser()
+		}
+	}()
 
 	rootPath, err := loadPath()
 	if err != nil {
-		panic(fmt.Errorf("appCtx rootPath Error：%w", err))
+		return nil, fmt.Errorf("appCtx rootPath Error：%w", err)
 	}
 	ctx.RootPath = rootPath
 
 	logClose, err := infra.SetupLogger(rootPath)
 	if err != nil {
-		panic(err)
+		return nil, fmt.Errorf("appCtx SetupLogger err: %w", err)
 	}
-	ctx.LogClose = logClose
+	ctx.safeClose = append(ctx.safeClose, logClose)
 
 	rawKeyMap, err := LoadEnv(ctx.RootPath)
 	if err != nil {
-		panic(fmt.Errorf(".env错误: %w", err))
+		return nil, fmt.Errorf("appCtx LoadEnv err: %w", err)
 	}
 
 	settings, err := configstore.NewSettings(rootPath, rawKeyMap)
 	if err != nil {
-		panic(fmt.Errorf("setting build Error: %w", err))
+		return nil, fmt.Errorf("appCtx NewSettings err: %w", err)
 	}
 
 	ctx.GateWayKey = settings.GlobalConfig.Server.GatewayKey
@@ -56,15 +73,18 @@ func NewAppCtx() *AppCtx {
 
 	gormDB, err := database.NewDBStore(ctx.RootPath)
 	if err != nil {
-		panic(err)
+		return nil, fmt.Errorf("appCtx NewDBStore err: %w", err)
 	}
+
+	ctx.safeClose = append(ctx.safeClose, gormDB.CloseDB)
 	ctx.GormDB = gormDB
 
 	toolCore, err := toolscore.NewToolsCore(ctx.GormDB, settings.GlobalConfig, ctx.Client)
 	if err != nil {
-		panic(fmt.Errorf("localTool core 引导失败 %w", err))
+		return nil, fmt.Errorf("appCtx NewToolsCore err: %w", err)
 	}
+
 	ctx.ToolCore = toolCore
 
-	return ctx
+	return ctx, nil
 }

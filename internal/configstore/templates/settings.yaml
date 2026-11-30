@@ -76,52 +76,44 @@ frontend:
   #   - query_chat_files
   #   - grep_chat_files
 
-
 # ============================================================
-# Web Search (Optional)
+# Web Search
 # ============================================================
 #
-# Enables external web search capabilities for models.
+# Configure the external web search provider used by the Gateway.
+# Leave this section empty to disable external web search.
 #
-# name:
-#   The search provider used by the Gateway.
+# name: (Required when enabled)
+#   The name of the external web search provider.
 #
-#   Supported search providers:
-#     - parallel
+# base_url: (Required when enabled)
+#   The API endpoint of the web search provider.
+#   Use a trusted endpoint, as authentication credentials
+#   may be transmitted to this address.
 #
-# base_url:
-#   The API endpoint of the search provider.
+# max_results:
+#   The maximum number of search results to return.
 #
-# max_results (Optional):
-#   The maximum number of search results returned per request.
-#   If omitted, the provider's default behavior is used.
+# max_chars_total:
+#   The requested character budget for search result content.
 #
-# max_chars_total (Optional):
-#   The maximum total number of characters across search excerpts.
-#   This parameter controls the amount of retrieved content,
-#   not the number of model tokens.
-#   If omitted, the provider determines the appropriate limit.
+#   Both parameters are optional and subject to the capabilities
+#   and limitations of the selected web search provider.
+#   If omitted, the corresponding upstream defaults will apply
+#   when the parameters are not included in the request.
 #
-# Search queries, retrieval objectives, date filters, and search
-# modes are dynamically determined by the model at runtime.
-#
-# When native web search is available, models are instructed to
-# prioritize native search and use external search as a supplement.
-#
-# To enable web search, uncomment the following section and
-# configure the corresponding API credentials.
-#
-# Omit this section if external web search is not required.
-#
-# Parallel API Documentation:
-#   https://docs.parallel.ai/
-#
-# web_search:
-#   name: "parallel"
-#   base_url: "https://api.parallel.ai/v1/search"
-#   max_results: 5
-#   max_chars_total: 20000
 
+web_search: {}
+
+  # ----------------------------------------------------------
+  # Parallel
+  # ----------------------------------------------------------
+  #
+  # name: "parallel"
+  # base_url: "https://api.parallel.ai/v1/search"
+  #
+  # max_results: 5
+# max_chars_total: 12000
 
 # ============================================================
 # LLM Providers
@@ -129,10 +121,34 @@ frontend:
 #
 # Configure only the providers you intend to use.
 #
-# base_url: (Require)
+# base_url: (Required)
 #   The base URL of the upstream provider API.
 #   Use a trusted endpoint, as authentication credentials
 #   may be transmitted to this address.
+#
+# enable_native_web_search:
+#   Whether to enable the provider's native web search capability.
+#   Availability depends on the selected provider and model.
+#
+# state_ttl_days:
+#   The maximum age, in days, at which a stored provider state ID
+#   remains eligible for conversation continuation.
+#
+#   This value should be configured conservatively according to
+#   the provider's actual server-side retention policy, which
+#   may vary by API tier or account settings.
+#
+#   Expired state IDs will no longer be used for continuation.
+#   This setting does not extend upstream state availability.
+#
+# state_retention_days:
+#   The number of days to retain provider state records in the
+#   Gateway's local database before they become eligible for
+#   automatic cleanup.
+#
+#   This value must be greater than or equal to state_ttl_days.
+#   It controls local data retention only and does not affect
+#   the validity of upstream state IDs.
 #
 # models:
 #   A list of regular expressions used to filter available
@@ -160,24 +176,31 @@ provider: {}
   #
   # openai:
   #   base_url: "https://api.openai.com"
+  #   enable_native_web_search: false
+  #
+  #   state_ttl_days: 28
+  #   state_retention_days: 45
   #
   #   models:
   #     - '^gpt-[6-9](\.[0-9]+)?-luna$'
-  #     - '^gpt-[6-9](\.[0-9]+)?-terra$'
-  #     - '^gpt-[6-9](\.[0-9]+)?-sol$'
-  #     - '^gpt-[6-9](\.[0-9]+)?-astra$'
+  #     - '^gpt-[6-9](\.[1-9]+)-terra$'
+  #     - '^gpt-[6-9](\.[2-9]+)-sol$'
+  #     - '^gpt-[6-9](\.[2-9]+)-astra$'
   #
   #   error_code:
   #     - slow_down
   #     - server_is_overloaded
 
-
   # ----------------------------------------------------------
-  # Google Gemini
+  # Gemini
   # ----------------------------------------------------------
   #
   # gemini:
   #   base_url: "https://generativelanguage.googleapis.com"
+  #   enable_native_web_search: true
+  #
+  #   state_ttl_days: 53
+  #   state_retention_days: 70
   #
   #   models:
   #     - '^gemini-[4-9](\.[0-9]+)?-hydrogen$'
