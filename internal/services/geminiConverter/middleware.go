@@ -9,15 +9,26 @@ import (
 	"io"
 )
 
+type ItemType string
+
+const (
+	ItemFunc    ItemType = "function_call"
+	ItemText    ItemType = "model_output"
+	ItemThought ItemType = "thought"
+)
+
 type GeminiMwState struct {
-	Index  int64
-	IsFunc bool
+	Index int64
+
+	EventType ItemType
 
 	InitialArgs jsontext.Value
 	ItemID      string
 	Name        string
 	CallID      string
 	buf         bytes.Buffer
+
+	ThoughtSignature string
 }
 
 type dataRoute struct {
@@ -130,9 +141,19 @@ func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
 
 		switch startData.Step.Type {
 		// thinking block 在未找到不依赖openWebui且找到合适得存储方案时,暂不处理
-		case "thought", "google_search_call", "google_search_result":
+		case "google_search_call", "google_search_result":
 			m.allowLoss[startData.Index] = struct{}{}
 			return nil, false, nil
+
+		case "thought":
+			rsID := buildHexID("rs_")
+			m.state[startData.Index] = &GeminiMwState{
+				Index:     startData.Index,
+				EventType: ItemThought,
+				ItemID:    rsID,
+			}
+
+			return GeminiThought{RsID: rsID, Index: startData.Index}.GeminiTo()
 
 		case "model_output":
 			// 所有Provider 理论上不可能发生重复Index的情况
@@ -166,7 +187,7 @@ func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
 
 			m.state[startData.Index] = &GeminiMwState{
 				Index:       startData.Index,
-				IsFunc:      true,
+				EventType:   ItemFunc,
 				ItemID:      fcID,
 				CallID:      data.CallID,
 				Name:        data.Name,
@@ -188,7 +209,37 @@ func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
 		}
 
 		switch deltaData.Delta.Type {
-		case "thought_signature", "google_search_call", "google_search_result", "text_annotation_delta":
+		case "google_search_call", "google_search_result", "text_annotation_delta":
+			return nil, false, nil
+
+		case "thought_summary":
+			schema, err := sse.ParseSSEEvent[GeminiSummaryDelta](routeData.Extra)
+			if err != nil {
+				return nil, false, err
+			}
+
+			state, ok := m.state[deltaData.Index]
+			if !ok {
+				return nil, false, fmt.Errorf("thought_summary no state for delta index")
+			}
+
+			state.buf.WriteString(schema.Delta.Content.Text)
+
+			schema.ItemID = state.ItemID
+			return schema.GeminiTo()
+
+		case "thought_signature":
+			state, ok := m.state[deltaData.Index]
+			if !ok {
+				return nil, false, fmt.Errorf("thought_signature no state for delta index")
+			}
+
+			schema, err := sse.ParseSSEEvent[GeminiThoughtSignature](routeData.Extra)
+			if err != nil {
+				return nil, false, err
+			}
+
+			state.ThoughtSignature = schema.Delta.Signature
 			return nil, false, nil
 
 		case "text":
@@ -200,7 +251,7 @@ func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
 			if !ok {
 				return nil, false, fmt.Errorf("index: %d, 增量state无记录", deltaData.Index)
 			}
-			if state.IsFunc {
+			if state.EventType != ItemFunc {
 				return nil, false, fmt.Errorf(
 					"index: %d, func state 收到 text delta", deltaData.Index,
 				)
@@ -222,7 +273,7 @@ func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
 			if !ok {
 				return nil, false, fmt.Errorf("index: %d, 增量state无记录", deltaData.Index)
 			}
-			if !state.IsFunc {
+			if state.EventType != ItemFunc {
 				return nil, false, fmt.Errorf("index 标记与实际承载类型不同,非func")
 			}
 
@@ -259,33 +310,51 @@ func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
 			)
 		}
 
-		if !state.IsFunc {
+		delete(m.state, stopIndex.Index)
+		switch state.EventType {
+		case ItemText:
 			textData := GeminiTextStop{
 				Index:  stopIndex.Index,
 				ItemID: state.ItemID,
 				Text:   state.buf.String(),
 			}
-			delete(m.state, stopIndex.Index)
+
 			return textData.GeminiTo()
-		}
 
-		bufStr := state.buf.String()
-		if len(bufStr) == 0 {
-			bufStr = string(state.InitialArgs)
-		}
+		case ItemFunc:
+			bufStr := state.buf.String()
+			if len(bufStr) == 0 {
+				bufStr = string(state.InitialArgs)
+			}
 
-		funcData := GeminiFuncStop{
-			OutputIndex: stopIndex.Index,
-			Item: GeminiFuncItemDone{
-				ID:        state.ItemID,
-				Arguments: bufStr,
-				CallID:    state.CallID,
-				Name:      state.Name,
-			},
-		}
+			funcData := GeminiFuncStop{
+				OutputIndex: stopIndex.Index,
+				Item: GeminiFuncItemDone{
+					ID:        state.ItemID,
+					Arguments: bufStr,
+					CallID:    state.CallID,
+					Name:      state.Name,
+				},
+			}
 
-		delete(m.state, stopIndex.Index)
-		return funcData.GeminiTo()
+			return funcData.GeminiTo()
+
+		case ItemThought:
+			summarySchema := GeminiSummaryStop{
+				Index:     stopIndex.Index,
+				Delta:     state.buf.String(),
+				ItemID:    state.ItemID,
+				SignaTrue: state.ThoughtSignature,
+			}
+
+			return summarySchema.GeminiTo()
+
+		default:
+			return nil, false, fmt.Errorf(
+				"unsupported step type: %s", state.EventType,
+			)
+
+		}
 
 	case "interaction.completed":
 		var CompletedData GeminiComplete

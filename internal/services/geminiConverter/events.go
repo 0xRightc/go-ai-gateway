@@ -138,7 +138,7 @@ func (g GeminiUpdated) GeminiTo() ([]byte, bool, error) {
 			ID:      g.InteractionId,
 			Object:  "response",
 			Created: nowTime,
-			Status:  "in_progress",
+			Status:  g.Status,
 		},
 	}
 
@@ -150,6 +150,69 @@ func (g GeminiUpdated) GeminiTo() ([]byte, bool, error) {
 	event := []byte("event: response.in_progress\n")
 
 	return buildNewLine(event, dataLine), true, nil
+}
+
+type GeminiThought struct {
+	Index int64
+	RsID  string
+}
+
+type ReasoningItem struct {
+	Type             string `json:"type"`
+	ID               string `json:"id"`
+	Summary          []any  `json:"summary"`
+	Content          []any  `json:"content"`
+	EncryptedContent string `json:"encrypted_content,omitempty"`
+}
+
+type GeminiThoughtToResponse struct {
+	Type        string        `json:"type"`
+	OutputIndex int64         `json:"output_index"`
+	Item        ReasoningItem `json:"item"`
+}
+
+type SummaryPart struct {
+	Type        string `json:"type"`
+	ItemID      string `json:"item_id"`
+	OutputIndex int64  `json:"output_index"`
+	Part        struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	} `json:"part"`
+}
+
+func (g GeminiThought) GeminiTo() ([]byte, bool, error) {
+	event := []byte("event: response.output_item.added\n")
+	schema := GeminiThoughtToResponse{
+		Type:        "response.output_item.added",
+		OutputIndex: g.Index,
+		Item: ReasoningItem{
+			Summary: []any{},
+			Content: []any{},
+		},
+	}
+	dataLine, err := json.Marshal(schema)
+	if err != nil {
+		return nil, false, err
+	}
+
+	summaryPart := []byte("event: response.reasoning_summary_part.added\n")
+	summarySchema := SummaryPart{
+		Type:        "response.reasoning_summary_part.added",
+		ItemID:      g.RsID,
+		OutputIndex: g.Index,
+	}
+	summarySchema.Part.Type = "summary_text"
+
+	summaryBytes, err := json.Marshal(summarySchema)
+	if err != nil {
+		return nil, false, err
+	}
+
+	addedLine := buildNewLine(event, dataLine)
+	summaryLine := buildNewLine(summaryPart, summaryBytes)
+
+	return append(addedLine, summaryLine...), true, nil
 }
 
 type GeminiTextStart struct {
@@ -273,6 +336,58 @@ func (g GeminiStartFunc) GeminiTo() ([]byte, bool, error) {
 	return funcLine, true, nil
 }
 
+type SummaryDelta struct {
+	Content struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	} `json:"content"`
+	Type string `json:"type"`
+}
+
+type GeminiSummaryDelta struct {
+	Index  int64        `json:"index"`
+	Delta  SummaryDelta `json:"delta"`
+	ItemID string       `json:"-"`
+}
+
+type SummaryToResponses struct {
+	Type         string `json:"type"`
+	ItemID       string `json:"item_id"`
+	OutputIndex  int64  `json:"output_index"`
+	SummaryIndex int64  `json:"summary_index"`
+	Delta        string `json:"delta"`
+}
+
+func (g GeminiSummaryDelta) GeminiTo() ([]byte, bool, error) {
+	event := []byte("event: response.reasoning_summary_text.delta\n")
+	schema := SummaryToResponses{
+		Type:         "response.reasoning_summary_text.delta",
+		ItemID:       g.ItemID,
+		OutputIndex:  g.Index,
+		SummaryIndex: 0,
+		Delta:        g.Delta.Content.Text,
+	}
+
+	schemaBytes, err := json.Marshal(schema)
+	if err != nil {
+		return nil, false, err
+	}
+
+	return buildNewLine(event, schemaBytes), true, nil
+}
+
+type GeminiThoughtSignature struct {
+	Index int64 `json:"index"`
+	Delta struct {
+		Type      string `json:"type"`
+		Signature string `json:"signature"`
+	} `json:"delta"`
+}
+
+func (g GeminiThoughtSignature) GeminiTo() ([]byte, bool, error) {
+	return nil, false, nil
+}
+
 type GeminiDeltaText struct {
 	ItemID string `json:"-"`
 	Index  int64  `json:"-"`
@@ -330,6 +445,88 @@ func (g GeminiDeltaFunc) GeminiTo() ([]byte, bool, error) {
 
 	event := []byte("event: response.function_call_arguments.delta\n")
 	return buildNewLine(event, funcLine), true, nil
+}
+
+// ===========================
+
+type GeminiSummaryStop struct {
+	Index     int64
+	Delta     string
+	ItemID    string
+	SignaTrue string
+}
+
+type SummaryStopToPart struct {
+	Type         string `json:"type"`
+	ItemID       string `json:"item_id"`
+	OutputIndex  int64  `json:"output_index"`
+	SummaryIndex int64  `json:"summary_index"`
+	Part         struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	} `json:"part"`
+}
+
+type SummaryStopToDoneItem struct {
+	Type    string `json:"type"`
+	ID      string `json:"id"`
+	Summary []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	Content          []any  `json:"content"`
+	EncryptedContent string `json:"encrypted_content"`
+}
+
+type SummaryStopToDone struct {
+	Type        string                `json:"type"`
+	OutputIndex int64                 `json:"output_index"`
+	Item        SummaryStopToDoneItem `json:"item"`
+}
+
+func (g GeminiSummaryStop) GeminiTo() ([]byte, bool, error) {
+	partEvent := []byte("event: response.reasoning_summary_part.done\n")
+	partSchema := SummaryStopToPart{
+		Type:         "response.reasoning_summary_part.done",
+		ItemID:       g.ItemID,
+		OutputIndex:  g.Index,
+		SummaryIndex: 0,
+	}
+	partSchema.Part.Type = "summary_text"
+	partSchema.Part.Text = g.Delta
+	partBytes, err := json.Marshal(partSchema)
+	if err != nil {
+		return nil, false, err
+	}
+
+	doneEvent := []byte("event: response.output_item.done\n")
+	doneSchema := SummaryStopToDone{
+		Type:        "response.output_item.done",
+		OutputIndex: g.Index,
+		Item: SummaryStopToDoneItem{
+			Type:             "reasoning",
+			ID:               g.ItemID,
+			Content:          []any{},
+			EncryptedContent: g.SignaTrue,
+		},
+	}
+	doneSchema.Item.Summary = []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}{
+		{
+			Type: "summary_text",
+			Text: g.Delta,
+		},
+	}
+	doneBytes, err := json.Marshal(doneSchema)
+	if err != nil {
+		return nil, false, err
+	}
+	partLine := buildNewLine(partEvent, partBytes)
+	doneLine := buildNewLine(doneEvent, doneBytes)
+
+	return append(partLine, doneLine...), true, nil
 }
 
 // ===========================

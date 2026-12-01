@@ -2,6 +2,7 @@ package buildbody
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"go-ai-gateway/internal/appcontext"
@@ -102,12 +103,11 @@ func BuildOpenaiBody(
 		return schemas.Request{}, fmt.Errorf("request body 读取失败: %w", err)
 	}
 
-	//dataBytes, err := json.Marshal(newDto, jsontext.WithIndent("    "))
-	//if err != nil {
-	//	slog.Error("Build Gemini body Marshal error", "err", err)
-	//}
-	//fmt.Println(string(dataBytes))
-	//
+	dataBytes, err := json.Marshal(newDto, jsontext.WithIndent("    "))
+	if err != nil {
+		slog.Error("Build Gemini body Marshal error", "err", err)
+	}
+	fmt.Println(string(dataBytes))
 
 	if newDto.Model == "" {
 		return schemas.Request{}, fmt.Errorf("model is empty, model非法输入")
