@@ -1,7 +1,6 @@
 package geminiAdapter
 
 import (
-	"bytes"
 	"cmp"
 	"encoding/json/v2"
 	"fmt"
@@ -40,8 +39,8 @@ func NewAdapter(dto schemas.Request, appCtx *appcontext.AppCtx) (*GeminiAdapter,
 	return adapter, nil
 }
 
-func (g *GeminiAdapter) resolveCompleted(line []byte) error {
-	baseCompleted, err := sse.ParseSSEEvent[schemas.ResponseCompleted](line)
+func (g *GeminiAdapter) resolveCompleted(eventMetaData sse.EventMetaData) error {
+	baseCompleted, err := sse.ParseSSEEvent[schemas.ResponseCompleted](eventMetaData.Data)
 	if err != nil {
 		return err
 	}
@@ -54,21 +53,21 @@ func (g *GeminiAdapter) resolveCompleted(line []byte) error {
 	case localCount == 0:
 		g.HoldData = schemas.HoldStatus{
 			Mode:          schemas.HoldNone,
-			CompletedData: line,
+			CompletedData: eventMetaData.Raw,
 		}
 		return nil
 
 	case remoteCount == 0:
 		g.HoldData = schemas.HoldStatus{
 			Mode:          schemas.HoldDrop,
-			CompletedData: line,
+			CompletedData: eventMetaData.Raw,
 		}
 		return nil
 
 	default:
 		g.HoldData = schemas.HoldStatus{
 			Mode:          schemas.HoldCache,
-			CompletedData: line,
+			CompletedData: eventMetaData.Raw,
 		}
 		return nil
 	}
@@ -192,37 +191,33 @@ func (g *GeminiAdapter) InterceptEvent(line []byte) (bool, error) {
 		return true, nil
 	}
 
-	if !bytes.HasPrefix(line, []byte("data:")) {
-		return false, nil
-	}
-
-	SSERoute, err := sse.ParseSSEEvent[GeminiEventTypes](line)
+	eventMetaData, err := sse.DeconstructEvent(line)
 	if err != nil {
 		return false, err
 	}
 
-	switch SSERoute.EventType {
+	switch eventMetaData.Route {
 	case "error":
-		errSSE, err := sse.ParseSSEEvent[GeminiError](line)
+		errSSE, err := sse.ParseSSEEvent[GeminiError](eventMetaData.Data)
 		if err != nil {
 			return false, err
 		}
 		return false, errSSE
 
 	case "response.output_item.added":
-		return g.CollectAdd(line)
+		return g.CollectAdd(eventMetaData)
 
 	case "response.function_call_arguments.delta":
-		return g.CollectDelta(line)
+		return g.CollectDelta(eventMetaData)
 
 	case "response.function_call_arguments.done":
-		return g.CollectArgumentsDone(line, provider.Gemini)
+		return g.CollectArgumentsDone(eventMetaData, provider.Gemini)
 
 	case "response.output_item.done":
-		return g.IsLocalItemDone(line)
+		return g.IsLocalItemDone(eventMetaData)
 
 	case "response.completed":
-		err := g.resolveCompleted(line)
+		err := g.resolveCompleted(eventMetaData)
 		if err != nil {
 			return false, err
 		}

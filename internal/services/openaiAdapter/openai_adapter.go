@@ -1,7 +1,6 @@
 package openaiAdapter
 
 import (
-	"bytes"
 	"cmp"
 	"encoding/json/v2"
 	"fmt"
@@ -135,8 +134,8 @@ func (adapter *OpenAIAdapter) GetPersistData() dbtables.PersistData {
 	)
 }
 
-func (adapter *OpenAIAdapter) parseCompleted(line []byte) error {
-	baseCompleted, err := sse.ParseSSEEvent[schemas.ResponseCompleted](line)
+func (adapter *OpenAIAdapter) parseCompleted(eventMetaData sse.EventMetaData) error {
+	baseCompleted, err := sse.ParseSSEEvent[schemas.ResponseCompleted](eventMetaData.Data)
 	if err != nil {
 		return err
 	}
@@ -159,17 +158,17 @@ func (adapter *OpenAIAdapter) parseCompleted(line []byte) error {
 		if err != nil {
 			return err
 		}
-		newData := append([]byte("data:"), BytesData...)
-		newData = append(newData, '\n', '\n')
-		line = newData
+
+		event := []byte("event: response.completed\ndata: ")
+		event = append(event, BytesData...)
+		eventMetaData.Raw = append(event, '\n', '\n')
 	}
 
 	switch {
 	case localAmount == 0:
-		line = append(line, '\n')
 		adapter.HoldData = schemas.HoldStatus{
 			Mode:          schemas.HoldNone,
-			CompletedData: line,
+			CompletedData: eventMetaData.Raw,
 		}
 
 		return nil
@@ -184,7 +183,7 @@ func (adapter *OpenAIAdapter) parseCompleted(line []byte) error {
 	default:
 		adapter.HoldData = schemas.HoldStatus{
 			Mode:          schemas.HoldCache,
-			CompletedData: line,
+			CompletedData: eventMetaData.Raw,
 		}
 		return nil
 	}
@@ -220,44 +219,40 @@ func (adapter *OpenAIAdapter) InterceptEvent(line []byte) (bool, error) {
 		return true, nil
 	}
 
-	if !bytes.HasPrefix(line, []byte("data:")) {
-		return false, nil
-	}
-
-	SSERoute, err := sse.ParseSSEEvent[OpenaiEventRoute](line)
+	eventMetaData, err := sse.DeconstructEvent(line)
 	if err != nil {
 		return false, err
 	}
 
-	switch SSERoute.EventType {
+	switch eventMetaData.Route {
 	case "error":
-		ErrDto, err := sse.ParseSSEEvent[OpenaiSSEError](line)
+		ErrDto, err := sse.ParseSSEEvent[OpenaiSSEError](eventMetaData.Data)
 		if err != nil {
 			return false, err
 		}
 		return false, ErrDto
 
 	case "response.failed":
-		ErrDto, err := sse.ParseSSEEvent[OpenaiFailedError](line)
+		ErrDto, err := sse.ParseSSEEvent[OpenaiFailedError](eventMetaData.Data)
 		if err != nil {
 			return false, err
 		}
 		return false, ErrDto
 
 	case "response.output_item.added":
-		return adapter.CollectAdd(line)
+		return adapter.CollectAdd(eventMetaData)
 
 	case "response.function_call_arguments.delta":
-		return adapter.CollectDelta(line)
+		return adapter.CollectDelta(eventMetaData)
 
 	case "response.function_call_arguments.done":
-		return adapter.CollectArgumentsDone(line, provider.Openai)
+		return adapter.CollectArgumentsDone(eventMetaData, provider.Openai)
 
 	case "response.output_item.done":
-		return adapter.IsLocalItemDone(line)
+		return adapter.IsLocalItemDone(eventMetaData)
 
 	case "response.completed":
-		err := adapter.parseCompleted(line)
+		err := adapter.parseCompleted(eventMetaData)
 		if err != nil {
 			return false, err
 		}

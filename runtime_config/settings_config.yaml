@@ -6,14 +6,14 @@ frontend:
   name: "openwebui"
 #  name: "librechat"
 
-  allow_tools: []
+  allow_tools:
 #    - ask_user
 #    - search_chats
 #    - view_chat
-#    - list_chat_files
-#    - query_chat_files
-#    - grep_chat_files
-#    - grep_chat_files
+
+    - list_chat_files
+    - query_chat_files
+    - grep_chat_files
 
 web_search:
   name: "parallel"

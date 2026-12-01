@@ -36,8 +36,8 @@ type ToolCallState struct {
 	Local  []CollectTool
 }
 
-func (t *ToolCallState) CollectAdd(line []byte) (bool, error) {
-	addedData, err := sse.ParseSSEEvent[schemas.ResponseOutputItemAdded](line)
+func (t *ToolCallState) CollectAdd(eventMetaData sse.EventMetaData) (bool, error) {
+	addedData, err := sse.ParseSSEEvent[schemas.ResponseOutputItemAdded](eventMetaData.Data)
 	if err != nil {
 		return false, err
 	}
@@ -69,12 +69,12 @@ func (t *ToolCallState) CollectAdd(line []byte) (bool, error) {
 	return true, nil
 }
 
-func (t *ToolCallState) CollectDelta(line []byte) (bool, error) {
+func (t *ToolCallState) CollectDelta(eventMetaData sse.EventMetaData) (bool, error) {
 	// parseSSEFuncDelta 增量收集 Function Call 参数。
 	// OpenAI 的最终参数以done完整事件为准，此处不作为参数提取的权威来源。
 	// 保留增量收集机制，用于验证并复用 Gemini、Claude 等 Provider 的流式参数处理逻辑。
 
-	delta, err := sse.ParseSSEEvent[schemas.ResponseFuncCallArgumentsDelta](line)
+	delta, err := sse.ParseSSEEvent[schemas.ResponseFuncCallArgumentsDelta](eventMetaData.Data)
 	if err != nil {
 		return false, err
 	}
@@ -93,9 +93,9 @@ func (t *ToolCallState) CollectDelta(line []byte) (bool, error) {
 	return true, nil
 }
 
-func (t *ToolCallState) CollectArgumentsDone(line []byte, provider provider.Name) (bool, error) {
+func (t *ToolCallState) CollectArgumentsDone(eventMetaData sse.EventMetaData, provider provider.Name) (bool, error) {
 	// 本着既然收集不能浪费得原则，虽然大概率在openAI下，增量args永远用不上，但是这里防一手
-	doneDto, err := sse.ParseSSEEvent[schemas.ResponseFuncCallDone](line)
+	doneDto, err := sse.ParseSSEEvent[schemas.ResponseFuncCallDone](eventMetaData.Data)
 	if err != nil {
 		return false, err
 	}
@@ -135,8 +135,8 @@ func (t *ToolCallState) CollectArgumentsDone(line []byte, provider provider.Name
 	return true, nil
 }
 
-func (t *ToolCallState) IsLocalItemDone(line []byte) (bool, error) {
-	doneDto, err := sse.ParseSSEEvent[schemas.ResponseItemDone](line)
+func (t *ToolCallState) IsLocalItemDone(eventMetaData sse.EventMetaData) (bool, error) {
+	doneDto, err := sse.ParseSSEEvent[schemas.ResponseItemDone](eventMetaData.Data)
 	if err != nil {
 		return false, err
 	}

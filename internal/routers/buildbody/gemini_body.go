@@ -142,6 +142,12 @@ func BuildGeminiBody(
 		return schemas.Request{}, err
 	}
 
+	//dataBytes, err := json.Marshal(newDto, jsontext.WithIndent("    "))
+	//if err != nil {
+	//	slog.Error("Build Gemini body Marshal error", "err", err)
+	//}
+	//fmt.Println(string(dataBytes))
+
 	if newDto.Model == "" {
 		return schemas.Request{}, fmt.Errorf("body Gemini model is empty")
 	}
