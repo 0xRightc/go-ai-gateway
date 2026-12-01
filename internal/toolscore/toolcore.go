@@ -76,7 +76,12 @@ func (t *ToolsCore) GetLocalTool(name provider.Name) ([]map[string]jsontext.Valu
 
 	switch name {
 	case provider.Claude:
-		return nil, fmt.Errorf("not support Claude, 网关发生业务穿透事件")
+		tools = t.localFunc[provider.Claude]
+		nativeTools = append(nativeTools, map[string]jsontext.Value{
+			"type": jsontext.Value(`"web_search_20260318"`),
+			"name": jsontext.Value(`"web_search"`),
+		})
+
 	case provider.Openai:
 		tools = t.localFunc[provider.Openai]
 		nativeTools = append(nativeTools, map[string]jsontext.Value{
@@ -121,8 +126,6 @@ func (t *ToolsCore) GetLocalToolList(name provider.Name) ([]string, error) {
 }
 
 func (t *ToolsCore) registerLocalFunc() error {
-	// Claude Messages API 的工具调用与 Thinking 状态续接存在额外约束，
-	// 当前 Local Tool 实现暂不适配 Claude，仅向 OpenAI 和 Gemini 注册。
 	// OpenAi 注册工具,将提供给通用协议的其他Provider
 	rawTool := []LocalTool{
 		UsageTool{},
@@ -160,6 +163,15 @@ func (t *ToolsCore) registerLocalFunc() error {
 			geminiSchema,
 		)
 		t.localFuncList[provider.Gemini] = append(t.localFuncList[provider.Gemini], name)
+
+		claudeSchema := maps.Clone(schema)
+		parameters := claudeSchema["parameters"]
+		claudeSchema["input_schema"] = parameters
+		delete(claudeSchema, "parameters")
+		delete(claudeSchema, "type")
+
+		t.localFunc[provider.Claude] = append(t.localFunc[provider.Claude], claudeSchema)
+		t.localFuncList[provider.Claude] = append(t.localFuncList[provider.Claude], name)
 
 	}
 

@@ -146,6 +146,14 @@ func (s *Settings) validateKey(keyMap map[string]string) error {
 			return fmt.Errorf("provider %q is not an LLM provider", name)
 		}
 
+		if name == provider.Claude && value.MaxOutputTokens == nil {
+			return fmt.Errorf("provider %q requires max_output_tokens", name)
+		}
+
+		if value.MaxOutputTokens != nil && *value.MaxOutputTokens < 8192 {
+			return fmt.Errorf("provider %q: max_output_tokens must be at least 8192", name)
+		}
+
 		if value.BaseURL == "" || value.ApiKey == "" {
 			return fmt.Errorf("provider %q Incomplete configuration", name)
 		}

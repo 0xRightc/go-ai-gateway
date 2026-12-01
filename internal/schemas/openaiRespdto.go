@@ -32,6 +32,10 @@ func NewCompactThreshold() []CompactThreshold {
 	}
 }
 
+type ReasoningConfig struct {
+	Summary string `json:"summary"`
+}
+
 type OpenAIRespDTO struct {
 	Instructions string                      `json:"instructions"`
 	Stream       bool                        `json:"stream"`
@@ -42,6 +46,8 @@ type OpenAIRespDTO struct {
 	RespID *string `json:"previous_response_id,omitzero"`
 	Store  bool    `json:"store"`
 
+	//Reasoning  ReasoningConfig `json:"reasoning"`
+
 	ToolChoice string `json:"tool_choice"`
 
 	// 暂不主动设置，nil 时不发送该字段，使用 OpenAI 默认的并行工具调用行为。
@@ -51,7 +57,7 @@ type OpenAIRespDTO struct {
 		Remove when the API stops accepting it.
 		Truncation string `json:"truncation"`*/
 
-	ContextManagement []CompactThreshold `json:"context_management"`
+	ContextManagement []CompactThreshold `json:"context_management,omitzero"`
 }
 
 func NewOpenAIReqDTO() *OpenAIRespDTO {
@@ -60,7 +66,10 @@ func NewOpenAIReqDTO() *OpenAIRespDTO {
 		Tools:        make([]map[string]jsontext.Value, 0),
 		Input:        make([]map[string]any, 0),
 		Store:        true,
-		ToolChoice:   "auto",
+
+		//Reasoning: ReasoningConfig{Summary: "auto",},
+
+		ToolChoice: "auto",
 		//ContextManagement: NewCompactThreshold(),
 	}
 }

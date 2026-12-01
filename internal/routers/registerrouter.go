@@ -45,7 +45,6 @@ func verifyGatewayKey(next http.Handler, key string) http.Handler {
 
 func verifyHeaders(frontEndName configstore.FrontEndName, next http.Handler) http.Handler {
 	headerHandler := frontend.Builders[frontEndName]
-
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		headerMeta := headerHandler(r.Header)
 
@@ -70,9 +69,11 @@ func Register(appCtx *appcontext.AppCtx) http.Handler {
 
 	mux.Handle("POST /openai/v1/responses", verifyHeaders(frontEnd.Name, ChatHandler(appCtx, buildbody.BuildOpenaiBody)))
 	mux.Handle("POST /gemini/v1/responses", verifyHeaders(frontEnd.Name, ChatHandler(appCtx, buildbody.BuildGeminiBody)))
+	mux.Handle("POST /claude/v1/responses", verifyHeaders(frontEnd.Name, ChatHandler(appCtx, buildbody.BuildClaudeBody)))
 
 	mux.Handle("GET /openai/v1/models", modelsHandler(appCtx, provider.Openai, "/v1/models"))
 	mux.Handle("GET /gemini/v1/models", modelsHandler(appCtx, provider.Gemini, "/v1beta/models"))
+	mux.Handle("GET /claude/v1/models", modelsHandler(appCtx, provider.Claude, "/v1/models"))
 
 	return verifyGatewayKey(mux, appCtx.GateWayKey)
 }

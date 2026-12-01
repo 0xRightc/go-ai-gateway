@@ -166,7 +166,14 @@ web_search: {}
 #
 # Uncomment the provider sections you intend to configure.
 # Remove the "{}" from the provider field when adding entries.
-#
+
+# max_output_tokens:
+# Maximum output token budget per upstream request, including reasoning.
+# Claude requires an explicit output token limit.
+# For other providers, leave this field unset unless you understand
+# the provider's output limits and have a specific reason to override them.
+# Always consult the official model documentation before setting this value,
+# including for Claude, as supported limits may vary by model.
 
 provider: {}
 
@@ -221,6 +228,8 @@ provider: {}
   #
   # claude:
   #   base_url: "https://api.anthropic.com"
+  #
+  #   max_output_tokens: 80000
   #
   #   models:
   #     - '^claude-fable-[5-9]-[0-9]+$'

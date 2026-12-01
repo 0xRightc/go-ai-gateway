@@ -52,7 +52,7 @@ func (c *APIClient) initClient(settings *configstore.Settings) {
 			headers.Set("x-goog-api-key", value.ApiKey)
 
 		case provider.Claude:
-			headers.Set("anthropic-version", "2023-06-01")
+			headers.Set("anthropic-version", "2026-10-21")
 		}
 
 		c.endpoints[name] = endpoint{

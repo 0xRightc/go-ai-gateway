@@ -4,15 +4,16 @@ server:
 
 frontend:
   name: "openwebui"
+#  name: "librechat"
 
-  allow_tools:
-    - ask_user
-    - search_chats
-    - view_chat
-    - list_chat_files
-    - query_chat_files
-    - grep_chat_files
-    - grep_chat_files
+  allow_tools: []
+#    - ask_user
+#    - search_chats
+#    - view_chat
+#    - list_chat_files
+#    - query_chat_files
+#    - grep_chat_files
+#    - grep_chat_files
 
 web_search:
   name: "parallel"
@@ -73,6 +74,8 @@ provider:
   claude:
     base_url: "https://api.anthropic.com"
     enable_native_web_search: false
+
+    max_output_tokens: 80000
 
     models:
       - "^claude-fable-[5-9]-[2-9]$"

@@ -81,11 +81,12 @@ func BuildLibreChatMeta(header http.Header) HeadersMeta {
 	// LibreChat 未彻底研究，此处仅起到占位得作用
 	return HeadersMeta{
 		FrontEnd:  configstore.LibreChat,
-		UserID:    header.Get("LIBRECHAT_USER_ID"),
-		ChatID:    header.Get("LIBRECHAT_BODY_CONVERSATIONID"),
-		MessageID: header.Get("LIBRECHAT_BODY_MESSAGEID"),
-		ParentID:  header.Get("LIBRECHAT_BODY_PARENTMESSAGEID"),
+		UserID:    header.Get("X-Gateway-User-Id"),
+		ChatID:    header.Get("X-Gateway-Chat-Id"),
+		MessageID: header.Get("X-Gateway-Message-Id"),
+		ParentID:  header.Get("X-Gateway-Parent-Id"),
 	}
+
 }
 
 var Builders = map[configstore.FrontEndName]BuildMetaFunc{
