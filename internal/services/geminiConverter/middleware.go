@@ -18,7 +18,7 @@ const (
 )
 
 type GeminiMwState struct {
-	Index int64
+	nextOutputIndex int64
 
 	EventType ItemType
 
@@ -56,6 +56,8 @@ type GeminiMiddleware struct {
 	state          map[int64]*GeminiMwState
 	allowLoss      map[int64]struct{}
 	CompletedEvent []byte
+
+	NextOutPutIndex int64
 }
 
 func NewGeminiMiddleware() *GeminiMiddleware {
@@ -63,6 +65,12 @@ func NewGeminiMiddleware() *GeminiMiddleware {
 		state:     make(map[int64]*GeminiMwState),
 		allowLoss: make(map[int64]struct{}),
 	}
+}
+
+func (m *GeminiMiddleware) allocateOutputIndex() int64 {
+	index := m.NextOutPutIndex
+	m.NextOutPutIndex++
+	return index
 }
 
 func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
@@ -146,14 +154,21 @@ func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
 			return nil, false, nil
 
 		case "thought":
-			rsID := buildHexID("rs_")
-			m.state[startData.Index] = &GeminiMwState{
-				Index:     startData.Index,
-				EventType: ItemThought,
-				ItemID:    rsID,
+			if _, exists := m.state[startData.Index]; exists {
+				return nil, false, fmt.Errorf(
+					"duplicate step index: %d", startData.Index)
 			}
 
-			return GeminiThought{RsID: rsID, Index: startData.Index}.GeminiTo()
+			nextIndex := m.allocateOutputIndex()
+
+			rsID := buildHexID("rs_")
+			m.state[startData.Index] = &GeminiMwState{
+				nextOutputIndex: nextIndex,
+				EventType:       ItemThought,
+				ItemID:          rsID,
+			}
+
+			return GeminiThought{RsID: rsID, Index: nextIndex}.GeminiTo()
 
 		case "model_output":
 			// 所有Provider 理论上不可能发生重复Index的情况
@@ -162,11 +177,13 @@ func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
 					"duplicate step index: %d", startData.Index)
 			}
 
+			nextIndex := m.allocateOutputIndex()
+
 			msgID := buildHexID("msg_")
 
-			m.state[startData.Index] = &GeminiMwState{Index: startData.Index, ItemID: msgID}
+			m.state[startData.Index] = &GeminiMwState{nextOutputIndex: nextIndex, ItemID: msgID, EventType: ItemText}
 
-			return GeminiTextStart{Index: startData.Index, MsgID: msgID}.GeminiTo()
+			return GeminiTextStart{Index: nextIndex, MsgID: msgID}.GeminiTo()
 
 		//	Gemini func_call 总是以step.delta单事件完整返回arguments,但是Gemini不保证行为一定如此
 		//  此非默认行为,应以增量为核心,而非默认返回全量
@@ -176,22 +193,24 @@ func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
 					"duplicate step index: %d", startData.Index)
 			}
 
+			nextIndex := m.allocateOutputIndex()
+
 			fcID := buildHexID("fc_")
 			data, err := sse.ParseSSEEvent[GeminiStartFunc](startData.Step.Extra)
 			if err != nil {
 				return nil, false, err
 			}
 
-			data.Index = startData.Index
+			data.Index = nextIndex
 			data.FcID = fcID
 
 			m.state[startData.Index] = &GeminiMwState{
-				Index:       startData.Index,
-				EventType:   ItemFunc,
-				ItemID:      fcID,
-				CallID:      data.CallID,
-				Name:        data.Name,
-				InitialArgs: data.Arguments,
+				nextOutputIndex: nextIndex,
+				EventType:       ItemFunc,
+				ItemID:          fcID,
+				CallID:          data.CallID,
+				Name:            data.Name,
+				InitialArgs:     data.Arguments,
 			}
 
 			return data.GeminiTo()
@@ -226,6 +245,7 @@ func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
 			state.buf.WriteString(schema.Delta.Content.Text)
 
 			schema.ItemID = state.ItemID
+			schema.Index = state.nextOutputIndex
 			return schema.GeminiTo()
 
 		case "thought_signature":
@@ -251,7 +271,7 @@ func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
 			if !ok {
 				return nil, false, fmt.Errorf("index: %d, 增量state无记录", deltaData.Index)
 			}
-			if state.EventType != ItemFunc {
+			if state.EventType != ItemText {
 				return nil, false, fmt.Errorf(
 					"index: %d, func state 收到 text delta", deltaData.Index,
 				)
@@ -259,6 +279,7 @@ func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
 
 			textData.ItemID = state.ItemID
 			textData.Index = deltaData.Index
+			textData.Index = state.nextOutputIndex
 
 			state.buf.WriteString(textData.Text)
 
@@ -279,6 +300,7 @@ func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
 
 			funcData.ItemID = state.ItemID
 			funcData.Index = deltaData.Index
+			funcData.Index = state.nextOutputIndex
 
 			state.buf.WriteString(funcData.Arguments)
 
@@ -314,7 +336,7 @@ func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
 		switch state.EventType {
 		case ItemText:
 			textData := GeminiTextStop{
-				Index:  stopIndex.Index,
+				Index:  state.nextOutputIndex,
 				ItemID: state.ItemID,
 				Text:   state.buf.String(),
 			}
@@ -328,7 +350,7 @@ func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
 			}
 
 			funcData := GeminiFuncStop{
-				OutputIndex: stopIndex.Index,
+				OutputIndex: state.nextOutputIndex,
 				Item: GeminiFuncItemDone{
 					ID:        state.ItemID,
 					Arguments: bufStr,
@@ -341,7 +363,7 @@ func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
 
 		case ItemThought:
 			summarySchema := GeminiSummaryStop{
-				Index:     stopIndex.Index,
+				Index:     state.nextOutputIndex,
 				Delta:     state.buf.String(),
 				ItemID:    state.ItemID,
 				SignaTrue: state.ThoughtSignature,

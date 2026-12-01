@@ -2,7 +2,6 @@ package buildbody
 
 import (
 	"context"
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"go-ai-gateway/internal/appcontext"
@@ -35,6 +34,12 @@ func verifyInput(input []map[string]any) error {
 	return nil
 }
 
+func StatelessCleaning(input []map[string]any) []map[string]any {
+	return slices.DeleteFunc(input, func(item map[string]any) bool {
+		return item["type"] == "reasoning"
+	})
+}
+
 func GetLastRespID(
 	input []map[string]any,
 	name provider.Name,
@@ -44,7 +49,7 @@ func GetLastRespID(
 	stateTTL *uint64,
 ) ([]map[string]any, string, error) {
 	if stateTTL == nil {
-		return input, "", nil
+		return StatelessCleaning(input), "", nil
 	}
 
 	respTTL := time.Duration(*stateTTL) * 24 * time.Hour
@@ -52,36 +57,36 @@ func GetLastRespID(
 	result, err := db.GetLatestChatRecord(webuiCtx, ctx)
 	if err != nil {
 		slog.Error("GetLatestChatRecord 查询数据库出现错误", "err", err)
-		return input, "", err
+		return nil, "", err
 	}
 
 	if result == nil {
-		return input, "", nil
+		return StatelessCleaning(input), "", nil
 	}
 
 	if result.Provider != name {
-		return input, "", nil
+		return StatelessCleaning(input), "", nil
 	}
 
 	if time.Now().Unix()-result.CreatedAt >= int64(respTTL.Seconds()) {
 		slog.Info("OpenAi resp_id过期,重建执行")
-		return input, "", nil
+		return StatelessCleaning(input), "", nil
 	}
 
 	if result.Parameters == nil {
-		return input, "", nil
+		return StatelessCleaning(input), "", nil
 	}
 
 	respID, ok := result.Parameters["resp_id"]
 	if !ok {
 		slog.Error("OpenAi 数据库出现空值存储respID")
-		return input, "", nil
+		return StatelessCleaning(input), "", nil
 	}
 
 	respIDStr, ok := respID.(string)
 	if !ok || respIDStr == "" || !strings.HasPrefix(respIDStr, "resp_") {
 		slog.Error("OpenAi Parameters数据库字段非法存储, resp_id", "resp_id", respID)
-		return input, "", nil
+		return StatelessCleaning(input), "", nil
 	}
 
 	newInput := infra.ExtractIncrementalInput(input)
@@ -102,12 +107,6 @@ func BuildOpenaiBody(
 		slog.Error("Build OpenaiBody Unmarshal failed", "error", err)
 		return schemas.Request{}, fmt.Errorf("request body 读取失败: %w", err)
 	}
-
-	dataBytes, err := json.Marshal(newDto, jsontext.WithIndent("    "))
-	if err != nil {
-		slog.Error("Build Gemini body Marshal error", "err", err)
-	}
-	fmt.Println(string(dataBytes))
 
 	if newDto.Model == "" {
 		return schemas.Request{}, fmt.Errorf("model is empty, model非法输入")
