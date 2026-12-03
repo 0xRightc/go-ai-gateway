@@ -59,10 +59,13 @@ server:
 #
 #   Tools not included in this whitelist will be filtered out.
 #   An empty list disables all remote tools.
+# OpenWebui Docs: https://docs.openwebui.com/
 #
+# LibreChat Docs：https://www.librechat.ai/docs
 
 frontend:
-  name: "openwebui"
+#  name: "openwebui"
+  name: "librechat"
 
   allow_tools: []
 

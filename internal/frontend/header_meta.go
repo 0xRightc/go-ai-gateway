@@ -79,12 +79,14 @@ func BuildOpenWebuiMeta(header http.Header) HeadersMeta {
 
 func BuildLibreChatMeta(header http.Header) HeadersMeta {
 	// LibreChat 未彻底研究，此处仅起到占位得作用
+	isTask := header.Get("X-Gateway-Task") != ""
 	return HeadersMeta{
 		FrontEnd:  configstore.LibreChat,
 		UserID:    header.Get("X-Gateway-User-Id"),
 		ChatID:    header.Get("X-Gateway-Chat-Id"),
 		MessageID: header.Get("X-Gateway-Message-Id"),
 		ParentID:  header.Get("X-Gateway-Parent-Id"),
+		IsTask:    isTask,
 	}
 
 }

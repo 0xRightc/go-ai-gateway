@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"go-ai-gateway/internal/provider"
 	"go-ai-gateway/internal/schemas"
 	"log/slog"
 	"strings"
@@ -26,8 +27,80 @@ Package buildBody(Converter) 负责将 OpenAI Responses 协议转换为 Gemini I
 - input内部Item接受content:string,这是Gateway规则,非Provider规则
 */
 
+type GeminiVisionStruct struct {
+	Data     string `json:"data"`
+	MimeType string `json:"mime_type"`
+}
+
+type ResponseNativeVisonItem struct {
+	ImageUrl string `json:"image_url"`
+	FileData string `json:"file_data"`
+}
+
+func ParseBase64Data(data string) (jsontext.Value, error) {
+	var GeminiVisionItem GeminiVisionStruct
+
+	before, after, found := strings.Cut(data, ",")
+	before = strings.TrimSpace(before)
+	after = strings.TrimSpace(after)
+
+	if !found || !strings.HasPrefix(before, "data:") ||
+		!strings.HasSuffix(before, ";base64") {
+		return nil, fmt.Errorf("invalid base64 data")
+	}
+
+	mimeType := strings.TrimPrefix(strings.TrimSuffix(before, ";base64"), "data:")
+	GeminiVisionItem.MimeType = mimeType
+	GeminiVisionItem.Data = after
+
+	if mimeType == "" || after == "" {
+		return nil, errors.New("empty MIME type or media data")
+	}
+
+	dataBytes, err := json.Marshal(GeminiVisionItem)
+	if err != nil {
+		return nil, err
+	}
+
+	return dataBytes, nil
+}
+
+func ResponseVisionToGemini(c *ItemContentToGemini) error {
+	var ResponseNative ResponseNativeVisonItem
+	if err := json.Unmarshal(c.Extra, &ResponseNative); err != nil {
+		return fmt.Errorf("unmarshal response to Gemini native vison item fail, %w", err)
+	}
+
+	var (
+		data jsontext.Value
+		err  error
+	)
+
+	switch c.Type {
+	case "input_file":
+		c.Type = "document"
+		data, err = ParseBase64Data(ResponseNative.FileData)
+
+	case "input_image":
+		c.Type = "image"
+		data, err = ParseBase64Data(ResponseNative.ImageUrl)
+
+	default:
+		return fmt.Errorf("unknown type %q", c.Type)
+
+	}
+
+	if err != nil {
+		return fmt.Errorf("unmarshal response to Gemini file fail, %w", err)
+	}
+	c.Extra = data
+	return nil
+}
+
 type GenerationConfigs struct {
-	ToolChoice string `json:"tool_choice"`
+	ToolChoice        string `json:"tool_choice"`
+	ThinkingLevel     string `json:"thinking_level,omitzero"`
+	ThinkingSummaries string `json:"thinking_summaries,omitzero"`
 }
 
 type ToolToGemini map[string]jsontext.Value
@@ -57,48 +130,8 @@ func (c *ItemContentToGemini) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			c.Annotations = nil
 		}
 
-	case "input_image":
-		c.Type = "image"
-		var rawImage struct {
-			ImageURL string `json:"image_url"`
-		}
-
-		if err := json.Unmarshal(c.Extra, &rawImage); err != nil {
-			return err
-		}
-
-		data, value, ok := strings.Cut(rawImage.ImageURL, ",")
-
-		data = strings.TrimSpace(data)
-		value = strings.TrimSpace(value)
-
-		if !ok ||
-			!strings.HasPrefix(data, "data:") ||
-			!strings.HasSuffix(data, ";base64") {
-			text, _ := json.Marshal(map[string]string{
-				"text": `This content block was originally an image, 
-                         but it could not be rendered for reasons unknown. 
-                         If this image is referenced elsewhere, please do not fabricate details; 
-                         instead, state the situation as it is.`,
-			})
-			c.Type = "text"
-			c.Extra = text
-			return nil
-		}
-
-		mimeType := strings.TrimPrefix(strings.TrimSuffix(data, ";base64"), "data:")
-
-		imageBytes, err := json.Marshal(struct {
-			Data     string `json:"data"`
-			MimeType string `json:"mime_type"`
-		}{
-			Data:     value,
-			MimeType: mimeType,
-		})
-		if err != nil {
-			return err
-		}
-		c.Extra = imageBytes
+	case "input_file", "input_image":
+		return ResponseVisionToGemini(c)
 
 	default:
 		return fmt.Errorf("unsupported OpenAI content type: %q", c.Type)
@@ -193,6 +226,12 @@ func (item *InputItemToGemini) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 
 		switch *item.Role {
+		// Gemini Interactions 不支持 input 级别的 system/developer 指令。
+		// 由于迁移至顶层 system_instruction 无法保证历史指令语义一致，
+		// 当前暂不支持此类消息，直接跳过。
+		case "system", "developer":
+			item.IsSkip = true
+
 		case "user":
 			item.Type = "user_input"
 
@@ -323,6 +362,29 @@ func (item *InputItemToGemini) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return nil
 }
 
+type ResponsesNativeReasoning struct {
+	Effort  provider.EffortGear  `json:"effort,omitzero"`
+	Summary provider.SummaryGear `json:"summary,omitzero"`
+}
+
+type SnapReasoning ResponsesNativeReasoning
+
+func (item *ResponsesNativeReasoning) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	if kind := dec.PeekKind(); kind != '{' {
+		return fmt.Errorf("reasoning config must be an object, got %v", kind)
+	}
+
+	if err := json.UnmarshalDecode(dec,
+		(*SnapReasoning)(item),
+		provider.GearUnmarshalOptions(provider.Gemini)); err != nil {
+
+		return fmt.Errorf("reasoning Config to Gemini error: %w", err)
+	}
+
+	return nil
+
+}
+
 type GeminiResponse struct {
 	SystemInstruction string  `json:"system_instruction"`
 	InteractionID     *string `json:"previous_interaction_id,omitzero"`
@@ -333,7 +395,27 @@ type GeminiResponse struct {
 	Tools []ToolToGemini      `json:"tools"`
 	Input []InputItemToGemini `json:"input"`
 
+	Reasoning *ResponsesNativeReasoning `json:"reasoning,omitzero"`
+
 	GenerationConfig GenerationConfigs `json:"generation_config"`
+}
+
+type SnapGeminiResponse GeminiResponse
+
+func (g *GeminiResponse) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	if err := json.UnmarshalDecode(dec, (*SnapGeminiResponse)(g)); err != nil {
+		return fmt.Errorf("responses to Gemini error: %w", err)
+	}
+
+	if g.Reasoning == nil {
+		return nil
+	}
+
+	g.GenerationConfig.ThinkingLevel = string(g.Reasoning.Effort)
+	g.GenerationConfig.ThinkingSummaries = string(g.Reasoning.Summary)
+
+	g.Reasoning = nil
+	return nil
 }
 
 func (t *ToolToGemini) UnmarshalJSONFrom(dec *jsontext.Decoder) error {

@@ -1,6 +1,11 @@
 package schemas
 
-import "encoding/json/jsontext"
+import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"fmt"
+	"go-ai-gateway/internal/provider"
+)
 
 /*
 Automatic context compaction is intentionally disabled by default.
@@ -33,7 +38,27 @@ func NewCompactThreshold() []CompactThreshold {
 }
 
 type ReasoningConfig struct {
-	Summary string `json:"summary"`
+	Effort  provider.EffortGear           `json:"effort,omitzero"`
+	Summary provider.SummaryGear          `json:"summary,omitzero"`
+	Mode    provider.ReasoningModeGear    `json:"mode,omitzero"`
+	Context provider.ReasoningContextGear `json:"context,omitzero"`
+}
+
+type SnapReasoningConfig ReasoningConfig
+
+func (r *ReasoningConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	if kind := dec.PeekKind(); kind != '{' {
+		return fmt.Errorf("reasoning config must be an object, got %v", kind)
+	}
+
+	var data SnapReasoningConfig
+
+	if err := json.UnmarshalDecode(dec, &data, provider.GearUnmarshalOptions(provider.Openai)); err != nil {
+		return fmt.Errorf("unmarshal snap reasoning config: %w", err)
+	}
+
+	*r = ReasoningConfig(data)
+	return nil
 }
 
 type OpenAIRespDTO struct {
@@ -46,7 +71,7 @@ type OpenAIRespDTO struct {
 	RespID *string `json:"previous_response_id,omitzero"`
 	Store  bool    `json:"store"`
 
-	//Reasoning  ReasoningConfig `json:"reasoning"`
+	Reasoning ReasoningConfig `json:"reasoning,omitzero"`
 
 	ToolChoice string `json:"tool_choice"`
 
@@ -66,8 +91,6 @@ func NewOpenAIReqDTO() *OpenAIRespDTO {
 		Tools:        make([]map[string]jsontext.Value, 0),
 		Input:        make([]map[string]any, 0),
 		Store:        true,
-
-		//Reasoning: ReasoningConfig{Summary: "auto",},
 
 		ToolChoice: "auto",
 		//ContextManagement: NewCompactThreshold(),

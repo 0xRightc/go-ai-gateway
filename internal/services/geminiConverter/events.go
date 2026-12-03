@@ -3,6 +3,7 @@ package geminiConverter
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"go-ai-gateway/internal/schemas"
 	"go-ai-gateway/internal/services/sse"
 	"slices"
 	"time"
@@ -712,10 +713,11 @@ func (g GeminiFuncStop) GeminiTo() ([]byte, bool, error) {
 }
 
 type GeminiInteraction struct {
-	ID      string      `json:"id"`
-	Usage   GeminiUsage `json:"usage"`
-	Model   string      `json:"model"`
-	Created int64       `json:"created_at"`
+	ID      string                     `json:"id"`
+	Usage   GeminiUsage                `json:"usage"`
+	Model   string                     `json:"model"`
+	Created int64                      `json:"created_at"`
+	Output  []schemas.OpenaiOutputItem `json:"output"`
 }
 
 // 流式与非流式响应共用 GeminiUsage，

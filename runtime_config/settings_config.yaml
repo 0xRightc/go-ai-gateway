@@ -3,8 +3,8 @@ server:
   port: 3330
 
 frontend:
-  name: "openwebui"
-#  name: "librechat"
+#  name: "openwebui"
+  name: "librechat"
 
   allow_tools:
 #    - ask_user

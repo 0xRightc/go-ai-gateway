@@ -61,7 +61,7 @@ func DeconstructEvent(event []byte) (EventMetaData, error) {
 
 	route := strings.TrimSpace(eventMetaData.Route)
 	if route == "" {
-		return eventMetaData, fmt.Errorf("DeconstructEvent empty route")
+		return eventMetaData, fmt.Errorf("DeconstructEvent empty route, rawData: %q", eventMetaData.Raw)
 	}
 
 	eventMetaData.Route = route

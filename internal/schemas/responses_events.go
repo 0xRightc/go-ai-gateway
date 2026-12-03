@@ -70,7 +70,7 @@ type ResponseCompleted struct {
 	Type     string `json:"type"`
 	Response struct {
 		ResponseMetrics
-		Output []OpenaiOutputItem `json:"output,omitzero"`
+		Output []OpenaiOutputItem `json:"output"`
 		Extra  jsontext.Value     `json:",embed"`
 	} `json:"response"`
 

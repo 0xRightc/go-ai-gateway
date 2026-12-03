@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"go-ai-gateway/internal/appcontext"
 	"go-ai-gateway/internal/database"
+	"go-ai-gateway/internal/debugUtils"
 	"go-ai-gateway/internal/frontend"
 	"go-ai-gateway/internal/infra"
 	"go-ai-gateway/internal/provider"
@@ -102,11 +103,19 @@ func BuildOpenaiBody(
 	providerConfig := appCtx.Settings.GetProviderConfig(provider.Openai)
 	newDto := schemas.NewOpenAIReqDTO()
 
+	//===============================
+	//debugUtils.PrintReaderJson(body)
+	//===============================
+
 	err := json.UnmarshalRead(body, newDto)
 	if err != nil {
 		slog.Error("Build OpenaiBody Unmarshal failed", "error", err)
 		return schemas.Request{}, fmt.Errorf("request body 读取失败: %w", err)
 	}
+	//===============================
+	debugUtils.PrintObjectJson(newDto)
+	//return schemas.Request{}, nil
+	//===============================
 
 	if newDto.Model == "" {
 		return schemas.Request{}, fmt.Errorf("model is empty, model非法输入")

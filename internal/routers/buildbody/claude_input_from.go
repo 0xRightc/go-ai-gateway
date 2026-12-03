@@ -1,4 +1,4 @@
-package claudeConverter
+package buildbody
 
 import (
 	"encoding/json/jsontext"

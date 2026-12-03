@@ -137,10 +137,19 @@ func BuildGeminiBody(
 	providerConfig := appCtx.Settings.GetProviderConfig(provider.Gemini)
 	newDto := NewGeminiResponse()
 
+	//===============================
+	//debugUtils.PrintReaderJson(body)
+	//===============================
+
 	if err := json.UnmarshalRead(body, &newDto); err != nil {
 		slog.Error("Build Gemini body UnmarshalRead error", "err", err)
 		return schemas.Request{}, err
 	}
+
+	//===============================
+	//debugUtils.PrintObjectJson(newDto)
+	//return schemas.Request{}, nil
+	//===============================
 
 	if newDto.Model == "" {
 		return schemas.Request{}, fmt.Errorf("body Gemini model is empty")
