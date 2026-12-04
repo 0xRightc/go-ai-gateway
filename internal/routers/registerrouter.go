@@ -7,6 +7,7 @@ import (
 	"go-ai-gateway/internal/configstore"
 	"go-ai-gateway/internal/exceptions"
 	"go-ai-gateway/internal/frontend"
+	"go-ai-gateway/internal/gatewaymcp"
 	"go-ai-gateway/internal/provider"
 	"go-ai-gateway/internal/routers/buildbody"
 	"net/http"
@@ -70,6 +71,8 @@ func Register(appCtx *appcontext.AppCtx) http.Handler {
 	mux.Handle("POST /openai/v1/responses", verifyHeaders(frontEnd.Name, ChatHandler(appCtx, buildbody.BuildOpenaiBody)))
 	mux.Handle("POST /gemini/v1/responses", verifyHeaders(frontEnd.Name, ChatHandler(appCtx, buildbody.BuildGeminiBody)))
 	mux.Handle("POST /claude/v1/responses", verifyHeaders(frontEnd.Name, ChatHandler(appCtx, buildbody.BuildClaudeBody)))
+
+	mux.Handle("POST /mcp/v1", gatewaymcp.MCPHandler(appCtx))
 
 	mux.Handle("GET /openai/v1/models", modelsHandler(appCtx, provider.Openai, "/v1/models"))
 	mux.Handle("GET /gemini/v1/models", modelsHandler(appCtx, provider.Gemini, "/v1beta/models"))

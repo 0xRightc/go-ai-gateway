@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"go-ai-gateway/internal/provider"
 )
 
 type CacheConfig struct {
@@ -161,6 +162,32 @@ func (item *InputItemToClaude) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 
 }
 
+type ResponsesReasoning struct {
+	Effort  provider.EffortGear  `json:"effort,omitzero"`
+	Summary provider.SummaryGear `json:"summary,omitzero"`
+}
+type SnapResponseReasoning ResponsesReasoning
+
+func (c *ResponsesReasoning) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	if kind := dec.PeekKind(); kind != '{' {
+		return fmt.Errorf("reasoning config must be an object, got %v", kind)
+	}
+
+	if err := json.UnmarshalDecode(dec, (*SnapResponseReasoning)(c), provider.GearUnmarshalOptions(provider.Claude)); err != nil {
+		return fmt.Errorf("claudeConverter response_reasoning: %w", err)
+	}
+	return nil
+}
+
+type ClaudeOutputConfig struct {
+	Effort provider.EffortGear `json:"effort,omitzero"`
+}
+
+type ThinkingConfig struct {
+	Type    string `json:"type,omitzero"`
+	Display string `json:"display,omitzero"`
+}
+
 type ClaudeRequestDto struct {
 	MaxTokens    *uint64     `json:"max_tokens"`
 	System       string      `json:"system"`
@@ -168,8 +195,34 @@ type ClaudeRequestDto struct {
 	Model        string      `json:"model"`
 	Stream       bool        `json:"stream"`
 
-	Tools []ToolToClaude `json:"tools"`
+	Tools    []ToolToClaude      `json:"tools"`
+	Messages []InputItemToClaude `json:"messages"`
 
-	Messages   []InputItemToClaude `json:"messages"`
-	ToolChoice ToolConfig          `json:"tool_choice"`
+	NativeReasoning *ResponsesReasoning `json:"reasoning,omitzero"`
+	OutPutConfig    ClaudeOutputConfig  `json:"out_put_config,omitzero"`
+	ThinkingConfig  ThinkingConfig      `json:"thinking,omitzero"`
+	ToolChoice      ToolConfig          `json:"tool_choice"`
+}
+type SnapCladeRequestDto ClaudeRequestDto
+
+func (c *ClaudeRequestDto) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	if err := json.UnmarshalDecode(dec, (*SnapCladeRequestDto)(c)); err != nil {
+		return fmt.Errorf("claudeConverter claude_request_dto: %w", err)
+	}
+
+	if c.NativeReasoning == nil {
+		return nil
+	}
+
+	c.OutPutConfig = ClaudeOutputConfig{
+		Effort: c.NativeReasoning.Effort,
+	}
+	if c.NativeReasoning.Summary != "" {
+		c.ThinkingConfig = ThinkingConfig{
+			Type:    "adaptive",
+			Display: "summarized",
+		}
+	}
+
+	return nil
 }

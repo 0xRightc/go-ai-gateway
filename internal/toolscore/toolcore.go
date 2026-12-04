@@ -38,6 +38,8 @@ type ToolsCore struct {
 
 	searchConfig   configstore.WebSearchConfig
 	providerConfig map[provider.Name]configstore.ProviderConfig
+
+	mcpFunc []map[string]jsontext.Value
 }
 
 func NewToolsCore(
@@ -50,6 +52,7 @@ func NewToolsCore(
 		funcMapping:   make(map[string]LocalTool),
 		localFunc:     make(map[provider.Name][]map[string]jsontext.Value),
 		localFuncList: make(map[provider.Name][]string),
+		mcpFunc:       make([]map[string]jsontext.Value, 0),
 		DB:            db,
 		client:        client,
 
@@ -77,10 +80,10 @@ func (t *ToolsCore) GetLocalTool(name provider.Name) ([]map[string]jsontext.Valu
 	switch name {
 	case provider.Claude:
 		tools = t.localFunc[provider.Claude]
-		nativeTools = append(nativeTools, map[string]jsontext.Value{
-			"type": jsontext.Value(`"web_search_20260318"`),
-			"name": jsontext.Value(`"web_search"`),
-		})
+		//nativeTools = append(nativeTools, map[string]jsontext.Value{
+		//	"type": jsontext.Value(`"web_search_20260318"`),
+		//	"name": jsontext.Value(`"web_search"`),
+		//})
 
 	case provider.Openai:
 		tools = t.localFunc[provider.Openai]
@@ -123,6 +126,23 @@ func (t *ToolsCore) GetLocalToolList(name provider.Name) ([]string, error) {
 	}
 
 	return tools, nil
+}
+
+func (t *ToolsCore) builderMcpTools(schema map[string]jsontext.Value) {
+	newSchema := maps.Clone(schema)
+	inputSchema := newSchema["parameters"]
+
+	newSchema["inputSchema"] = inputSchema
+	delete(newSchema, "parameters")
+	delete(newSchema, "strict")
+	delete(newSchema, "type")
+
+	t.mcpFunc = append(t.mcpFunc, newSchema)
+
+}
+
+func (t *ToolsCore) GetMcpTools() []map[string]jsontext.Value {
+	return slices.Clone(t.mcpFunc)
 }
 
 func (t *ToolsCore) registerLocalFunc() error {
@@ -173,6 +193,7 @@ func (t *ToolsCore) registerLocalFunc() error {
 		t.localFunc[provider.Claude] = append(t.localFunc[provider.Claude], claudeSchema)
 		t.localFuncList[provider.Claude] = append(t.localFuncList[provider.Claude], name)
 
+		t.builderMcpTools(schema)
 	}
 
 	return nil

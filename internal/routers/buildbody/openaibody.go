@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"go-ai-gateway/internal/appcontext"
 	"go-ai-gateway/internal/database"
-	"go-ai-gateway/internal/debugUtils"
 	"go-ai-gateway/internal/frontend"
 	"go-ai-gateway/internal/infra"
 	"go-ai-gateway/internal/provider"
@@ -113,7 +112,7 @@ func BuildOpenaiBody(
 		return schemas.Request{}, fmt.Errorf("request body 读取失败: %w", err)
 	}
 	//===============================
-	debugUtils.PrintObjectJson(newDto)
+	//debugUtils.PrintObjectJson(newDto)
 	//return schemas.Request{}, nil
 	//===============================
 
@@ -125,7 +124,8 @@ func BuildOpenaiBody(
 		return schemas.Request{}, err
 	}
 
-	newDto.Tools = infra.RemoteFilter(appCtx.Settings.AllowTools(), newDto.Tools)
+	// TODO: 临时放行
+	//newDto.Tools = infra.RemoteFilter(appCtx.Settings.AllowTools(), newDto.Tools)
 
 	requestDto := schemas.Request{
 		Method:       http.MethodPost,

@@ -142,18 +142,22 @@ var effortMapping = map[EffortGear]map[Name]EffortGear{
 	Medium: {
 		Openai: Medium,
 		Gemini: Medium,
+		Claude: Medium,
 	},
 	High: {
 		Openai: High,
 		Gemini: High,
+		Claude: High,
 	},
 	Xhigh: {
 		Openai: Xhigh,
 		Gemini: Xhigh,
+		Claude: Xhigh,
 	},
 	Max: {
 		Openai: Max,
 		Gemini: Xhigh,
+		Claude: Max,
 	},
 }
 
@@ -161,14 +165,17 @@ var summaryMapping = map[SummaryGear]map[Name]SummaryGear{
 	AutoSummary: {
 		Openai: AutoSummary,
 		Gemini: AutoSummary,
+		Claude: AutoSummary,
 	},
 	Concise: {
 		Openai: Concise,
 		Gemini: AutoSummary,
+		Claude: AutoSummary,
 	},
 	Detailed: {
 		Openai: Detailed,
 		Gemini: AutoSummary,
+		Claude: AutoSummary,
 	},
 }
 
