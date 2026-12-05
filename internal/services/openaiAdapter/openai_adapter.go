@@ -19,8 +19,9 @@ type OpenAIAdapter struct {
 	dto    schemas.Request
 	appCtx *appcontext.AppCtx
 
-	CompletedDto schemas.ResponseCompleted
-	HoldData     schemas.HoldStatus
+	CompletedDto    schemas.ResponseCompleted
+	HoldData        schemas.HoldStatus
+	EnableIntercept bool
 }
 
 func NewAdapter(dto schemas.Request, appCtx *appcontext.AppCtx) (*OpenAIAdapter, error) {
@@ -29,13 +30,8 @@ func NewAdapter(dto schemas.Request, appCtx *appcontext.AppCtx) (*OpenAIAdapter,
 		appCtx:    appCtx,
 		MessageID: dto.WebUIHeaders.MessageID,
 	}
-
-	localFuncList, err := appCtx.ToolCore.GetLocalToolList(provider.Openai)
-	if err != nil {
-		return nil, err
-	}
-
-	adapter.LocalFuncList = localFuncList
+	adapter.LocalFuncList = appCtx.ToolCore.GetLocalToolList(provider.Openai)
+	adapter.EnableIntercept = len(adapter.LocalFuncList) > 0
 
 	return adapter, nil
 }
@@ -240,16 +236,28 @@ func (adapter *OpenAIAdapter) InterceptEvent(line []byte) (bool, error) {
 		return false, ErrDto
 
 	case "response.output_item.added":
-		return adapter.CollectAdd(eventMetaData)
+		if adapter.EnableIntercept {
+			return adapter.CollectAdd(eventMetaData)
+		}
+		return false, nil
 
 	case "response.function_call_arguments.delta":
-		return adapter.CollectDelta(eventMetaData)
+		if adapter.EnableIntercept {
+			return adapter.CollectDelta(eventMetaData)
+		}
+		return false, nil
 
 	case "response.function_call_arguments.done":
-		return adapter.CollectArgumentsDone(eventMetaData, provider.Openai)
+		if adapter.EnableIntercept {
+			return adapter.CollectArgumentsDone(eventMetaData, provider.Openai)
+		}
+		return false, nil
 
 	case "response.output_item.done":
-		return adapter.IsLocalItemDone(eventMetaData)
+		if adapter.EnableIntercept {
+			return adapter.IsLocalItemDone(eventMetaData)
+		}
+		return false, nil
 
 	case "response.completed":
 		err := adapter.parseCompleted(eventMetaData)

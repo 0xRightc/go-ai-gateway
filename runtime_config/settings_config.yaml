@@ -2,18 +2,16 @@ server:
   host: "0.0.0.0"
   port: 3330
 
+  EnableMCP: true
+
 frontend:
 #  name: "openwebui"
   name: "librechat"
 
-  allow_tools:
-#    - ask_user
-#    - search_chats
-#    - view_chat
-
-    - list_chat_files
-    - query_chat_files
-    - grep_chat_files
+  deny_tools:
+    - ask_user
+    - search_chats
+    - view_chat
 
 web_search:
   name: "parallel"
@@ -28,7 +26,9 @@ web_search:
 provider:
   openai:
     base_url: "https://api.openai.com"
-    enable_native_web_search: false
+
+    EnableInternalTools: false
+    EnableNativeWebSearch: false
 
     state_ttl_days: 28
     state_retention_days: 45

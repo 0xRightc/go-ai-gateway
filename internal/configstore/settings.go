@@ -167,8 +167,8 @@ func (s *Settings) validateKey(keyMap map[string]string) error {
 	return nil
 }
 
-func (s *Settings) AllowTools() []string {
-	return s.GlobalConfig.FrontEnd.AllowTools
+func (s *Settings) GetDenyTools() []string {
+	return s.GlobalConfig.FrontEnd.DenyTools
 }
 
 func (s *Settings) GetProviderConfig(name provider.Name) ProviderConfig {

@@ -72,7 +72,9 @@ func Register(appCtx *appcontext.AppCtx) http.Handler {
 	mux.Handle("POST /gemini/v1/responses", verifyHeaders(frontEnd.Name, ChatHandler(appCtx, buildbody.BuildGeminiBody)))
 	mux.Handle("POST /claude/v1/responses", verifyHeaders(frontEnd.Name, ChatHandler(appCtx, buildbody.BuildClaudeBody)))
 
-	mux.Handle("POST /mcp/v1", gatewaymcp.MCPHandler(appCtx))
+	if appCtx.Settings.GlobalConfig.Server.EnableMCP {
+		mux.Handle("POST /mcp/v1", gatewaymcp.MCPHandler(appCtx))
+	}
 
 	mux.Handle("GET /openai/v1/models", modelsHandler(appCtx, provider.Openai, "/v1/models"))
 	mux.Handle("GET /gemini/v1/models", modelsHandler(appCtx, provider.Gemini, "/v1beta/models"))

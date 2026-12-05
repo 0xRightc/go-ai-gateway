@@ -10,8 +10,9 @@
 #   2. Select a supported frontend.
 #   3. Configure the LLM providers you intend to use.
 #   4. Configure the corresponding API keys separately.
-#   5. Optionally enable the web search service.
-#   6. Restart the Gateway to apply configuration changes.
+#   5. Select a tool orchestration mode if needed.
+#   6. Optionally enable the web search service.
+#   7. Restart the Gateway to apply configuration changes.
 #
 # Notes:
 #   - Do not store API keys or other credentials in this file.
@@ -35,10 +36,32 @@
 #   The HTTP listening port.
 #   Valid range: 1-65535.
 #
+# EnableMCP:
+#   Whether to expose the Gateway's built-in MCP server.
+#
+#   When enabled, registered Gateway tools are exposed through
+#   the following Streamable HTTP endpoint:
+#
+#     POST /mcp/v1
+#
+#   MCP clients are responsible for tool orchestration, while
+#   the Gateway provides tool discovery and execution.
+#
+#   This setting is mutually exclusive with EnableInternalTools
+#   in all provider configurations.
+#
+#   If MCP is enabled, internal tool orchestration must be
+#   disabled for every configured provider.
+#
+#   Disabling this option does not prevent clients from using
+#   external MCP servers or submitting externally managed tools.
+#
 
 server:
   host: "0.0.0.0"
   port: 3330
+
+  EnableMCP: false
 
 
 # ============================================================
@@ -50,28 +73,36 @@ server:
 #
 #   Supported frontends:
 #     - openwebui
+#     - librechat
 #
-# allow_tools:
-#   A whitelist of remote tools provided by the frontend.
+# deny_tools:
+#   A blacklist of remote tool names provided by the frontend.
 #
-#   The Gateway forwards allowed remote tools to the upstream
-#   provider but does not execute these tools locally.
+#   Remote tools are allowed by default, including tools exposed
+#   by MCP servers and converted into function tools by clients.
 #
-#   Tools not included in this whitelist will be filtered out.
-#   An empty list disables all remote tools.
-# OpenWebui Docs: https://docs.openwebui.com/
+#   Tools matching an entry in this list will be filtered out
+#   before being forwarded to the upstream provider.
 #
-# LibreChat Docs：https://www.librechat.ai/docs
+#   An empty list disables name-based remote tool filtering.
+#
+#   This setting does not affect internally registered tools
+#   injected by the Gateway, provider-native tools, or tools
+#   exposed directly through the Gateway's MCP endpoint.
+#
+# OpenWebUI Docs: https://docs.openwebui.com/
+# LibreChat Docs: https://www.librechat.ai/docs
+#
 
 frontend:
-#  name: "openwebui"
+  #  name: "openwebui"
   name: "librechat"
 
-  allow_tools: []
+  deny_tools: []
 
   # Example:
   #
-  # allow_tools:
+  # deny_tools:
   #   - ask_user
   #   - search_chats
   #   - view_chat
@@ -79,12 +110,19 @@ frontend:
   #   - query_chat_files
   #   - grep_chat_files
 
+
 # ============================================================
 # Web Search
 # ============================================================
 #
 # Configure the external web search provider used by the Gateway.
 # Leave this section empty to disable external web search.
+#
+# This service provides the Gateway's own web search tool.
+# The tool may be exposed through MCP or injected through
+# internal tool orchestration, depending on the configuration.
+#
+# This service is independent of provider-native web search.
 #
 # name: (Required when enabled)
 #   The name of the external web search provider.
@@ -118,6 +156,7 @@ web_search: {}
   # max_results: 5
 # max_chars_total: 12000
 
+
 # ============================================================
 # LLM Providers
 # ============================================================
@@ -129,9 +168,36 @@ web_search: {}
 #   Use a trusted endpoint, as authentication credentials
 #   may be transmitted to this address.
 #
-# enable_native_web_search:
+# EnableInternalTools:
+#   Whether to enable the Gateway's internal tool orchestration
+#   for this provider.
+#
+#   When enabled, the Gateway injects registered internal tools,
+#   intercepts their function calls, executes them locally,
+#   and manages subsequent upstream requests when required.
+#
+#   Internal tool orchestration is currently supported only by:
+#     - openai
+#     - gemini
+#
+#   This is a compatibility mode for clients and workflows
+#   that rely on Gateway-managed tool orchestration.
+#
+#   This option must be disabled when Server.EnableMCP is enabled.
+#
+#   Disabling this option does not prevent externally managed
+#   function calls or provider-native tool usage.
+#
+# EnableNativeWebSearch:
 #   Whether to enable the provider's native web search capability.
+#
+#   Native web search is provided and managed by the upstream
+#   provider rather than executed by the Gateway.
+#
 #   Availability depends on the selected provider and model.
+#
+#   This option is independent of EnableMCP, EnableInternalTools,
+#   and the external web_search configuration.
 #
 # state_ttl_days:
 #   The maximum age, in days, at which a stored provider state ID
@@ -167,16 +233,22 @@ web_search: {}
 #   HTTP status handling and retry policies.
 #   If not configured, the default policy will be applied.
 #
+# max_output_tokens:
+#   Maximum output token budget per upstream request,
+#   including reasoning.
+#
+#   Claude requires an explicit output token limit.
+#   For other providers, leave this field unset unless you
+#   understand the provider's output limits and have a specific
+#   reason to override them.
+#
+#   Always consult the official model documentation before
+#   setting this value, including for Claude, as supported
+#   limits may vary by model.
+#
 # Uncomment the provider sections you intend to configure.
 # Remove the "{}" from the provider field when adding entries.
-
-# max_output_tokens:
-# Maximum output token budget per upstream request, including reasoning.
-# Claude requires an explicit output token limit.
-# For other providers, leave this field unset unless you understand
-# the provider's output limits and have a specific reason to override them.
-# Always consult the official model documentation before setting this value,
-# including for Claude, as supported limits may vary by model.
+#
 
 provider: {}
 
@@ -186,7 +258,9 @@ provider: {}
   #
   # openai:
   #   base_url: "https://api.openai.com"
-  #   enable_native_web_search: false
+  #
+  #   EnableInternalTools: false
+  #   EnableNativeWebSearch: false
   #
   #   state_ttl_days: 28
   #   state_retention_days: 45

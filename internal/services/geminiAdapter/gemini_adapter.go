@@ -21,6 +21,8 @@ type GeminiAdapter struct {
 
 	CompletedDto schemas.ResponseCompleted
 	HoldData     schemas.HoldStatus
+
+	EnableIntercept bool
 }
 
 func NewAdapter(dto schemas.Request, appCtx *appcontext.AppCtx) (*GeminiAdapter, error) {
@@ -30,11 +32,8 @@ func NewAdapter(dto schemas.Request, appCtx *appcontext.AppCtx) (*GeminiAdapter,
 		MessageID: dto.WebUIHeaders.MessageID,
 	}
 
-	localFuncList, err := appCtx.ToolCore.GetLocalToolList(provider.Gemini)
-	if err != nil {
-		return nil, err
-	}
-	adapter.LocalFuncList = localFuncList
+	adapter.LocalFuncList = adapter.appCtx.ToolCore.GetLocalToolList(provider.Gemini)
+	adapter.EnableIntercept = len(adapter.LocalFuncList) > 0
 
 	return adapter, nil
 }
@@ -205,16 +204,28 @@ func (g *GeminiAdapter) InterceptEvent(line []byte) (bool, error) {
 		return false, errSSE
 
 	case "response.output_item.added":
-		return g.CollectAdd(eventMetaData)
+		if g.EnableIntercept {
+			return g.CollectAdd(eventMetaData)
+		}
+		return false, nil
 
 	case "response.function_call_arguments.delta":
-		return g.CollectDelta(eventMetaData)
+		if g.EnableIntercept {
+			return g.CollectDelta(eventMetaData)
+		}
+		return false, nil
 
 	case "response.function_call_arguments.done":
-		return g.CollectArgumentsDone(eventMetaData, provider.Gemini)
+		if g.EnableIntercept {
+			return g.CollectArgumentsDone(eventMetaData, provider.Gemini)
+		}
+		return false, nil
 
 	case "response.output_item.done":
-		return g.IsLocalItemDone(eventMetaData)
+		if g.EnableIntercept {
+			return g.IsLocalItemDone(eventMetaData)
+		}
+		return false, nil
 
 	case "response.completed":
 		err := g.resolveCompleted(eventMetaData)

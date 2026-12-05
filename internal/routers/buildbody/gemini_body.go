@@ -2,7 +2,6 @@ package buildbody
 
 import (
 	"context"
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"go-ai-gateway/internal/appcontext"
@@ -117,18 +116,6 @@ func getLastInteractionID(
 	return newDto, nil
 }
 
-func buildRequestTools(tools []ToolToGemini, localFunc []map[string]jsontext.Value) []ToolToGemini {
-	for _, tool := range tools {
-		delete(tool, "strict")
-	}
-
-	for _, tool := range localFunc {
-		tools = append(tools, tool)
-	}
-
-	return tools
-}
-
 func BuildGeminiBody(
 	appCtx *appcontext.AppCtx,
 	body io.ReadCloser,
@@ -170,8 +157,6 @@ func BuildGeminiBody(
 		return item.IsSkip
 	})
 
-	newDto.Tools = infra.RemoteFilter(appCtx.Settings.AllowTools(), newDto.Tools)
-
 	requestDto := schemas.Request{
 		Method:       http.MethodPost,
 		Stream:       newDto.Stream,
@@ -209,12 +194,15 @@ func BuildGeminiBody(
 
 		newDto.Input = mergeToolsResult
 
-		localTool, err := appCtx.ToolCore.GetLocalTool(provider.Gemini)
+		newDto.Tools, err = infra.BuilderToolsHandler(
+			provider.Gemini,
+			newDto.Tools,
+			appCtx.Settings,
+			appCtx.ToolCore,
+		)
 		if err != nil {
 			return schemas.Request{}, err
 		}
-
-		newDto.Tools = buildRequestTools(newDto.Tools, localTool)
 	}
 
 	requestDto.Stream = newDto.Stream

@@ -124,9 +124,6 @@ func BuildOpenaiBody(
 		return schemas.Request{}, err
 	}
 
-	// TODO: 临时放行
-	//newDto.Tools = infra.RemoteFilter(appCtx.Settings.AllowTools(), newDto.Tools)
-
 	requestDto := schemas.Request{
 		Method:       http.MethodPost,
 		Path:         "/v1/responses",
@@ -177,12 +174,15 @@ func BuildOpenaiBody(
 			newDto.Stream = true
 		}
 
-		localTool, err := appCtx.ToolCore.GetLocalTool(provider.Openai)
+		newDto.Tools, err = infra.BuilderToolsHandler(
+			provider.Openai,
+			newDto.Tools,
+			appCtx.Settings,
+			appCtx.ToolCore,
+		)
 		if err != nil {
 			return schemas.Request{}, err
 		}
-
-		newDto.Tools = slices.Concat(newDto.Tools, localTool)
 	}
 
 	requestDto.Stream = newDto.Stream

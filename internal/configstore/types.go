@@ -15,6 +15,7 @@ import (
 type Server struct {
 	Host       string `yaml:"host"`
 	Port       int64  `yaml:"port"`
+	EnableMCP  bool   `yaml:"EnableMCP"`
 	GatewayKey string `yaml:"-"`
 }
 
@@ -40,8 +41,8 @@ func (server *Server) Addr() string {
 }
 
 type FrontEndConfig struct {
-	Name       FrontEndName `yaml:"name"`
-	AllowTools []string     `yaml:"allow_tools"`
+	Name      FrontEndName `yaml:"name"`
+	DenyTools []string     `yaml:"deny_tools"`
 }
 
 type WebSearchConfig struct {
@@ -76,10 +77,12 @@ func (m *ModelPattern) UnmarshalYAML(node *yaml.Node) error {
 }
 
 type ProviderConfig struct {
-	BaseURL               string       `yaml:"base_url"`
-	EnableNativeWebSearch bool         `yaml:"enable_native_web_search"`
-	Models                ModelPattern `yaml:"models"`
-	ErrorCode             []string     `yaml:"error_code"`
+	BaseURL               string `yaml:"base_url"`
+	EnableInternalTools   bool   `yaml:"EnableInternalTools"`
+	EnableNativeWebSearch bool   `yaml:"EnableNativeWebSearch"`
+
+	Models    ModelPattern `yaml:"models"`
+	ErrorCode []string     `yaml:"error_code"`
 
 	StateTTLDays       *uint64 `yaml:"state_ttl_days"`
 	StateRetentionDays *uint64 `yaml:"state_retention_days"`
@@ -98,6 +101,9 @@ func (p *ProviderConfig) UnmarshalYAML(node *yaml.Node) error {
 		return fmt.Errorf("base URL must not be empty")
 	}
 
+	if p.EnableNativeWebSearch && p.EnableInternalTools {
+	}
+
 	return nil
 }
 
@@ -106,4 +112,25 @@ type GlobalConfig struct {
 	FrontEnd    FrontEndConfig                   `yaml:"frontend"`
 	WebSearch   WebSearchConfig                  `yaml:"web_search"`
 	ProviderMap map[provider.Name]ProviderConfig `yaml:"provider"`
+}
+
+type SnapGlobalConfig GlobalConfig
+
+func (c *GlobalConfig) UnmarshalYAML(node *yaml.Node) error {
+	if err := node.Decode((*SnapGlobalConfig)(c)); err != nil {
+		return fmt.Errorf("invalid global config: %w", err)
+	}
+
+	if c.Server.EnableMCP {
+		for name, cfg := range c.ProviderMap {
+			if cfg.EnableInternalTools {
+				return fmt.Errorf(
+					"MCP and internal tools are mutually exclusive: provider %q",
+					name,
+				)
+			}
+		}
+	}
+
+	return nil
 }
