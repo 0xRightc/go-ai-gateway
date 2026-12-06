@@ -1,7 +1,6 @@
-package toolscore
+package toolruntime
 
 import (
-	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -12,6 +11,7 @@ import (
 	"go-ai-gateway/internal/frontend"
 	"go-ai-gateway/internal/provider"
 	"go-ai-gateway/internal/services/toolcalls"
+	"iter"
 	"log/slog"
 	"maps"
 	"reflect"
@@ -33,13 +33,37 @@ type ToolsCore struct {
 	toolRegistry map[string]LocalTool
 
 	mcpToolSchemas []map[string]jsontext.Value
-
-	DB     *database.DBStore
-	Loc    *time.Location
-	client *apiclient.APIClient
+	baseDeps       ToolDeps
 
 	providerConfig map[provider.Name]configstore.ProviderConfig
 	searchConfig   configstore.WebSearchConfig
+}
+
+func (t *ToolsCore) buildInitDeps(db *database.DBStore, client *apiclient.APIClient) (ToolDeps, error) {
+	deps := ToolDeps{
+		DB:           db,
+		searchConfig: t.searchConfig,
+		client:       client,
+	}
+
+	loc, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		return deps, fmt.Errorf("load time location failed %v", err)
+	}
+	deps.Loc = loc
+
+	return deps, nil
+}
+
+func (t *ToolsCore) buildNewDeps(
+	ctx context.Context,
+	webuiHeader frontend.HeadersMeta) ToolDeps {
+	baseDeps := t.baseDeps
+
+	baseDeps.Context = ctx
+	baseDeps.Headers = webuiHeader
+
+	return baseDeps
 }
 
 func NewToolsCore(
@@ -51,20 +75,18 @@ func NewToolsCore(
 	t := &ToolsCore{
 		toolRegistry:   make(map[string]LocalTool),
 		mcpToolSchemas: make([]map[string]jsontext.Value, 0),
-		DB:             db,
-		client:         client,
 
 		providerConfig: globalConfig.ProviderMap,
 		searchConfig:   globalConfig.WebSearch,
 	}
 
-	loc, err := time.LoadLocation("Asia/Shanghai")
+	deps, err := t.buildInitDeps(db, client)
 	if err != nil {
 		return nil, err
 	}
-	t.Loc = loc
+	t.baseDeps = deps
 
-	if err := t.registerLocalFunc(); err != nil {
+	if err := t.registerLocalFunc(getToolPrototypes()); err != nil {
 		return nil, err
 	}
 
@@ -136,17 +158,12 @@ func (t *ToolsCore) GetMcpTools() []map[string]jsontext.Value {
 	return slices.Clone(t.mcpToolSchemas)
 }
 
-func (t *ToolsCore) registerLocalFunc() error {
-	// OpenAi 注册工具,将提供给通用协议的其他Provider
-	rawTool := []LocalTool{
-		UsageTool{},
-		GetTime{},
-	}
-	if t.searchConfig.Name != "" {
-		rawTool = append(rawTool, WebSearch{})
-	}
+func (t *ToolsCore) registerLocalFunc(Prototypes iter.Seq[LocalTool]) error {
+	for tool := range Prototypes {
+		if tool.ToolName() == "WebSearch" && t.searchConfig.Name == "" {
+			continue
+		}
 
-	for _, tool := range rawTool {
 		schema, err := tool.MetaData()
 		if err != nil {
 			return err
@@ -167,80 +184,26 @@ func (t *ToolsCore) registerLocalFunc() error {
 	return nil
 }
 
-func buildErrorText(toolName string, errCode int, rootCase string) jsontext.Value {
-	var errText string
-
-	switch errCode {
-	case 0:
-		errText = fmt.Sprintf(
-			` <tool_error_notice>
-        [Error Type] Tool Not Found
-        [Tool Name] %s
-
-        [Details]
-        The requested tool is not registered in the local tool registry and could not be executed.
-
-        [Guidance]
-        - Do not repeat the same tool call with the same unavailable name.
-        - If an equivalent tool is available, use its registered name and expected arguments.
-        - Otherwise, continue without this tool and inform the user if the missing capability prevents completing the request.
-        - Do not claim that the tool was executed successfully.
-        </tool_error_notice>`, toolName)
-	case 1:
-		errText = fmt.Sprintf(
-			`                <tool_error_notice>
-        [Error Type] Internal Tool Execution Error
-        [Tool Name] %s
-
-        [Details]
-        The tool was found, but its execution failed due to an internal error.
-        Reported cause: %s
-
-        [Guidance]
-        - This failure occurred during local tool execution. It does not necessarily indicate an invalid tool name or incorrect arguments.
-        - Do not assume the requested operation completed successfully.
-        - Avoid immediately repeating the same call without evidence that retrying would help.
-        - Continue with other independent operations when safe and appropriate.
-        - If this failure prevents completing the user's request, explain the limitation clearly without inventing results.
-        </tool_error_notice>`, toolName, cmp.Or(rootCase, "unknown"))
-
-	default:
-		errText = fmt.Sprintf(
-			"Unknown local tool error (code: %d, tool: %s)",
-			errCode,
-			toolName,
-		)
-
-	}
-
-	errValue, _ := json.Marshal(
-		struct {
-			Error    bool   `json:"error"`
-			ToolName string `json:"tool_name"`
-			Text     string `json:"text"`
-		}{
-			Error:    true,
-			ToolName: toolName,
-			Text:     errText,
-		},
-	)
-
-	return errValue
-}
-
 func (t *ToolsCore) ExecuteFunc(
 	state *toolcalls.ToolCallState,
 	ctx context.Context,
 	webuiHeader frontend.HeadersMeta) {
+	/*
+			ExecuteFunc 用于旧版内部工具编排链路，负责批量执行
+			ToolCallState 中收集的本地工具，并回填执行结果。
 
-	deps := &ToolDeps{
-		DB:           t.DB,
-		Context:      ctx,
-		Headers:      webuiHeader,
-		Loc:          t.Loc,
-		searchConfig: t.searchConfig,
-		client:       t.client,
-	}
+			ResultJSON 保存原始 JSON Value，不限定具体 JSON 类型。
+			执行失败时，将错误信息构建为 JSON Object 后同样写入 ResultJSON。
+
+			本方法不负责 Provider 协议层的工具结果包装，
+			也不对执行结果进行二次 JSON 序列化。
+
+			正确：{"key":"value"}
+			错误："{\"key\":\"value\"}"
+		    字符串化及协议相关的结果包装由调用方负责。
+	*/
+
+	deps := t.buildNewDeps(ctx, webuiHeader)
 
 	for i, tool := range state.Local {
 		toolDef, ok := t.toolRegistry[tool.Name]
@@ -249,7 +212,7 @@ func (t *ToolsCore) ExecuteFunc(
 				"非法 Local Tool",
 				"tool", tool.Name,
 			)
-			state.Local[i].ResultJSON = buildErrorText(tool.Name, 0, "")
+			state.Local[i].ResultJSON = buildErrorDesc(tool.Name, NotFound)
 			continue
 		}
 
@@ -263,7 +226,7 @@ func (t *ToolsCore) ExecuteFunc(
 				"err", err,
 				"args", string(tool.ArgsJSON),
 			)
-			state.Local[i].ResultJSON = buildErrorText(tool.Name, 1, err.Error())
+			state.Local[i].ResultJSON = buildErrorDesc(tool.Name, InvalidArgs, err.Error())
 			continue
 		}
 
@@ -273,11 +236,11 @@ func (t *ToolsCore) ExecuteFunc(
 				"非法 Local Tool 反射类型",
 				"tool", tool.Name,
 			)
-			state.Local[i].ResultJSON = buildErrorText(tool.Name, 1, "Internal tool error: tool interface mismatch")
+			state.Local[i].ResultJSON = buildErrorDesc(tool.Name, ExecutionFailed, "Internal tool error: tool interface mismatch")
 			continue
 		}
 
-		result, err := toolSchema.Execute(deps)
+		result, err := toolSchema.Execute(&deps)
 		if err != nil {
 			slog.Error(
 				"Local Tool 执行失败",
@@ -286,7 +249,7 @@ func (t *ToolsCore) ExecuteFunc(
 				"err", err,
 				"args", string(tool.ArgsJSON),
 			)
-			state.Local[i].ResultJSON = buildErrorText(tool.Name, 1, err.Error())
+			state.Local[i].ResultJSON = buildErrorDesc(tool.Name, ExecutionFailed, err.Error())
 			continue
 		}
 

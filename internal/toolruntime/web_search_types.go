@@ -1,4 +1,4 @@
-package toolscore
+package toolruntime
 
 import (
 	"encoding/json/jsontext"

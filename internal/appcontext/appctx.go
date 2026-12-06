@@ -7,7 +7,7 @@ import (
 	"go-ai-gateway/internal/database"
 	"go-ai-gateway/internal/infra"
 	"go-ai-gateway/internal/models"
-	"go-ai-gateway/internal/toolscore"
+	"go-ai-gateway/internal/toolruntime"
 	"log/slog"
 	"slices"
 )
@@ -19,7 +19,7 @@ type AppCtx struct {
 	HandlerModels *models.HandlerModels
 	GateWayKey    string
 	GormDB        *database.DBStore
-	ToolCore      *toolscore.ToolsCore
+	ToolCore      *toolruntime.ToolsCore
 
 	safeClose []func() error
 }
@@ -79,7 +79,7 @@ func NewAppCtx() (_ *AppCtx, err error) {
 	ctx.safeClose = append(ctx.safeClose, gormDB.CloseDB)
 	ctx.GormDB = gormDB
 
-	toolCore, err := toolscore.NewToolsCore(ctx.GormDB, settings.GlobalConfig, ctx.Client)
+	toolCore, err := toolruntime.NewToolsCore(ctx.GormDB, settings.GlobalConfig, ctx.Client)
 	if err != nil {
 		return nil, fmt.Errorf("appCtx NewToolsCore err: %w", err)
 	}

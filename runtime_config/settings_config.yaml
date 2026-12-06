@@ -8,10 +8,10 @@ frontend:
 #  name: "openwebui"
   name: "librechat"
 
-  deny_tools:
-    - ask_user
-    - search_chats
-    - view_chat
+#  deny_tools:
+#    - ask_user
+#    - search_chats
+#    - view_chat
 
 web_search:
   name: "parallel"
@@ -51,7 +51,7 @@ provider:
 
   gemini:
     base_url: "https://generativelanguage.googleapis.com"
-    enable_native_web_search: true
+    EnableNativeWebSearch: true
 
     state_ttl_days: 53
     state_retention_days: 70
@@ -73,7 +73,7 @@ provider:
 
   claude:
     base_url: "https://api.anthropic.com"
-    enable_native_web_search: false
+    EnableNativeWebSearch: false
 
     max_output_tokens: 80000
 
@@ -95,14 +95,14 @@ provider:
 
   xai:
     base_url: "https://api.x.ai"
-    enable_native_web_search: false
+    EnableNativeWebSearch: false
 
     models:
       - "^grok-(?:4\\.[6-9]|[5-9]\\.[0-9]+)$"
 
   deepseek:
     base_url: "https://api.deepseek.com"
-    enable_native_web_search: false
+    EnableNativeWebSearch: false
 
     models:
       - "^deepseek-flash$"

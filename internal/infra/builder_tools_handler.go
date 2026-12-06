@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"go-ai-gateway/internal/configstore"
 	"go-ai-gateway/internal/provider"
-	"go-ai-gateway/internal/toolscore"
+	"go-ai-gateway/internal/toolruntime"
 	"slices"
 )
 
@@ -104,7 +104,7 @@ func BuilderToolsHandler[T ~map[string]jsontext.Value](
 	name provider.Name,
 	currentTools []T,
 	settings *configstore.Settings,
-	toolCore *toolscore.ToolsCore) ([]T, error) {
+	toolCore *toolruntime.ToolsCore) ([]T, error) {
 
 	denyList := settings.GetDenyTools()
 	providerConfig := settings.GlobalConfig.ProviderMap[name]

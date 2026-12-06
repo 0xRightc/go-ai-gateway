@@ -1,4 +1,4 @@
-package toolscore
+package toolruntime
 
 import (
 	"encoding/json/jsontext"
@@ -8,7 +8,7 @@ import (
 	"go-ai-gateway/internal/configstore"
 	"go-ai-gateway/internal/provider"
 	"go-ai-gateway/internal/schemas"
-	"go-ai-gateway/internal/toolscore/schemagen"
+	"go-ai-gateway/internal/toolruntime/schemagen"
 	"net/http"
 	"reflect"
 )
@@ -120,4 +120,8 @@ func (w WebSearch) Execute(deps *ToolDeps) (jsontext.Value, error) {
 		return nil, fmt.Errorf("unsupported search provider: %s", deps.searchConfig.Name)
 	}
 
+}
+
+func init() {
+	registerTool(WebSearch{})
 }
