@@ -76,6 +76,25 @@ func (m *ModelPattern) UnmarshalYAML(node *yaml.Node) error {
 	return nil
 }
 
+type CacheControl string
+
+func (c *CacheControl) UnmarshalYAML(node *yaml.Node) error {
+	var scalar string
+
+	if err := node.Decode(&scalar); err != nil {
+		return fmt.Errorf("invalid cache control: %w", err)
+	}
+	scalar = strings.ToLower(scalar)
+
+	if scalar != "5m" && scalar != "1h" {
+		return fmt.Errorf("invalid cache control: %q", scalar)
+	}
+
+	*c = CacheControl(scalar)
+
+	return nil
+}
+
 type ProviderConfig struct {
 	BaseURL               string `yaml:"base_url"`
 	EnableInternalTools   bool   `yaml:"EnableInternalTools"`
@@ -87,6 +106,8 @@ type ProviderConfig struct {
 	StateTTLDays       *uint64 `yaml:"state_ttl_days"`
 	StateRetentionDays *uint64 `yaml:"state_retention_days"`
 	MaxOutputTokens    *uint64 `yaml:"max_output_tokens"`
+
+	CacheControl CacheControl `yaml:"cache_control"`
 
 	ApiKey  string      `yaml:"-"`
 	Headers http.Header `yaml:"-"`

@@ -74,6 +74,7 @@ provider:
   claude:
     base_url: "https://api.anthropic.com"
     EnableNativeWebSearch: false
+    cache_control: 5m
 
     max_output_tokens: 80000
 

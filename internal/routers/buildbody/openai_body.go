@@ -104,6 +104,7 @@ func BuildOpenaiBody(
 
 	//===============================
 	//debugUtils.PrintReaderJson(body)
+	//reader, fn := debugUtils.PrintTeeReaderJson(body)
 	//===============================
 
 	err := json.UnmarshalRead(body, newDto)
@@ -111,6 +112,8 @@ func BuildOpenaiBody(
 		slog.Error("Build OpenaiBody Unmarshal failed", "error", err)
 		return schemas.Request{}, fmt.Errorf("request body 读取失败: %w", err)
 	}
+
+	//fn()
 	//===============================
 	//debugUtils.PrintObjectJson(newDto)
 	//return schemas.Request{}, nil
@@ -187,7 +190,7 @@ func BuildOpenaiBody(
 
 	requestDto.Stream = newDto.Stream
 
-	bodyBytes, err := json.Marshal(newDto)
+	bodyBytes, err := infra.MarshalOrderlyBody(newDto)
 	if err != nil {
 		return schemas.Request{}, err
 	}

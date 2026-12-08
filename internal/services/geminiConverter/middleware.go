@@ -307,7 +307,6 @@ func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
 			return funcData.GeminiTo()
 
 		default:
-			fmt.Println(string(line))
 			return nil, false, fmt.Errorf(
 				"unknown/unrecognized type encountered by gateway. delta_type: %s", deltaData.Delta.Type)
 		}

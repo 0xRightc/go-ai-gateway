@@ -1,24 +1,27 @@
-
 # ============================================================
 # AI Gateway - Application Configuration
 # ============================================================
 #
-# This file defines the runtime configuration of AI Gateway.
+# Runtime configuration for AI Gateway.
 #
 # Getting started:
-#   1. Configure the HTTP server.
-#   2. Select a supported frontend.
-#   3. Configure the LLM providers you intend to use.
-#   4. Configure the corresponding API keys separately.
-#   5. Select a tool orchestration mode if needed.
-#   6. Optionally enable the web search service.
+#   1. Configure the HTTP server (`server`).
+#   2. Select a supported frontend (`frontend`).
+#   3. Optionally configure an external web search provider (`web_search`).
+#   4. Configure the LLM providers you intend to use (`provider`).
+#   5. Configure the corresponding API keys separately.
+#   6. Choose a tool orchestration mode if needed:
+#      - Built-in MCP server (`server.EnableMCP`), or
+#      - Internal tool orchestration (`provider.<name>.EnableInternalTools`).
+#      - Internal tools can only be enabled for OpenAI and Gemini.
 #   7. Restart the Gateway to apply configuration changes.
 #
 # Notes:
 #   - Do not store API keys or other credentials in this file.
-#   - YAML indentation is significant. Use spaces, not tabs.
+#   - YAML indentation is significant; use spaces, not tabs.
 #   - Single quotes are recommended for regular expressions.
-#   - Optional sections may be omitted when not needed.
+#   - Optional sections may be left empty (`{}`) or omitted when unused.
+#   - Remove `{}` from `web_search` or `provider` when uncommenting entries.
 #
 # ============================================================
 
@@ -28,33 +31,29 @@
 # ============================================================
 #
 # host:
-#   The network address on which the Gateway listens.
-#   Use "0.0.0.0" to listen on all network interfaces.
-#   Use "127.0.0.1" to restrict access to the local machine.
+#   Network address on which the Gateway listens.
+#   - Use "0.0.0.0" to listen on all network interfaces.
+#   - Use "127.0.0.1" to restrict access to the local machine.
 #
 # port:
-#   The HTTP listening port.
-#   Valid range: 1-65535.
+#   HTTP listening port (valid range: 1-65535).
 #
-# EnableMCP:
-#   Whether to expose the Gateway's built-in MCP server.
-#
-#   When enabled, registered Gateway tools are exposed through
-#   the following Streamable HTTP endpoint:
+# EnableMCP: (Optional)
+#   Expose the Gateway's built-in MCP server over Streamable HTTP:
 #
 #     POST /mcp/v1
 #
-#   MCP clients are responsible for tool orchestration, while
-#   the Gateway provides tool discovery and execution.
+#   When enabled, MCP clients handle tool orchestration while the
+#   Gateway provides discovery and execution for registered internal
+#   tools.
 #
-#   This setting is mutually exclusive with EnableInternalTools
-#   in all provider configurations.
+#   Mutual exclusion:
+#     Mutually exclusive with `provider.<name>.EnableInternalTools`.
+#     When `server.EnableMCP` is true, `EnableInternalTools` must be
+#     false for every configured provider.
 #
-#   If MCP is enabled, internal tool orchestration must be
-#   disabled for every configured provider.
-#
-#   Disabling this option does not prevent clients from using
-#   external MCP servers or submitting externally managed tools.
+#   Disabling this option does not prevent clients from using external
+#   MCP servers or submitting externally managed tools.
 #
 
 server:
@@ -69,39 +68,30 @@ server:
 # ============================================================
 #
 # name:
-#   The frontend application used to interact with the Gateway.
+#   Frontend application used to interact with the Gateway.
+#   Supported values:
+#     - openwebui  (Docs: https://docs.openwebui.com/)
+#     - librechat  (Docs: https://www.librechat.ai/docs)
 #
-#   Supported frontends:
-#     - openwebui
-#     - librechat
+# deny_tools: (Optional)
+#   Blacklist of remote tool names supplied by the frontend.
 #
-# deny_tools:
-#   A blacklist of remote tool names provided by the frontend.
+#   Remote tools are allowed by default (including tools from external
+#   MCP servers converted into function tools by clients). Matching
+#   tools are stripped before requests are forwarded upstream.
 #
-#   Remote tools are allowed by default, including tools exposed
-#   by MCP servers and converted into function tools by clients.
-#
-#   Tools matching an entry in this list will be filtered out
-#   before being forwarded to the upstream provider.
-#
-#   An empty list disables name-based remote tool filtering.
-#
-#   This setting does not affect internally registered tools
-#   injected by the Gateway, provider-native tools, or tools
-#   exposed directly through the Gateway's MCP endpoint.
-#
-# OpenWebUI Docs: https://docs.openwebui.com/
-# LibreChat Docs: https://www.librechat.ai/docs
+#   - An empty list (`[]`) disables name-based remote tool filtering.
+#   - Does not affect registered internal tools injected by the Gateway,
+#     provider-native tools, or tools exposed via `POST /mcp/v1`.
 #
 
 frontend:
-  #  name: "openwebui"
+  # name: "openwebui"
   name: "librechat"
 
   deny_tools: []
 
   # Example:
-  #
   # deny_tools:
   #   - ask_user
   #   - search_chats
@@ -115,33 +105,32 @@ frontend:
 # Web Search
 # ============================================================
 #
-# Configure the external web search provider used by the Gateway.
-# Leave this section empty to disable external web search.
+# External web search service powering the Gateway's own web search
+# tool. Leave empty (`{}`) to disable external web search.
 #
-# This service provides the Gateway's own web search tool.
-# The tool may be exposed through MCP or injected through
-# internal tool orchestration, depending on the configuration.
-#
-# This service is independent of provider-native web search.
+# Depending on the tool orchestration mode, this tool is either exposed
+# through `server.EnableMCP` or injected via `EnableInternalTools`.
+# It is independent of provider-native web search (`EnableNativeWebSearch`).
 #
 # name: (Required when enabled)
-#   The name of the external web search provider.
+#   Name of the external web search provider.
 #
 # base_url: (Required when enabled)
-#   The API endpoint of the web search provider.
-#   Use a trusted endpoint, as authentication credentials
-#   may be transmitted to this address.
+#   API endpoint of the web search provider.
+#   Use a trusted endpoint, as authentication credentials may be
+#   transmitted to this address.
 #
-# max_results:
-#   The maximum number of search results to return.
+# max_results: (Optional)
+#   Maximum number of search results to return.
 #
-# max_chars_total:
-#   The requested character budget for search result content.
+# max_chars_total: (Optional)
+#   Requested character budget for search result content.
 #
-#   Both parameters are optional and subject to the capabilities
-#   and limitations of the selected web search provider.
-#   If omitted, the corresponding upstream defaults will apply
-#   when the parameters are not included in the request.
+#   Note: Both `max_results` and `max_chars_total` are subject to the
+#   capabilities and limitations of the selected provider. When omitted,
+#   they are not sent and the upstream provider's defaults apply.
+#
+# Uncomment the provider settings below and remove `{}` to enable.
 #
 
 web_search: {}
@@ -161,93 +150,87 @@ web_search: {}
 # LLM Providers
 # ============================================================
 #
-# Configure only the providers you intend to use.
+# Configure only the upstream providers you intend to use.
 #
 # base_url: (Required)
-#   The base URL of the upstream provider API.
-#   Use a trusted endpoint, as authentication credentials
-#   may be transmitted to this address.
+#   Base URL of the upstream provider API.
+#   Use a trusted endpoint, as authentication credentials may be
+#   transmitted to this address.
 #
-# EnableInternalTools:
-#   Whether to enable the Gateway's internal tool orchestration
-#   for this provider.
+# EnableInternalTools: (Optional; openai, gemini only)
+#   Enable the Gateway's internal tool orchestration for this provider.
 #
 #   When enabled, the Gateway injects registered internal tools,
-#   intercepts their function calls, executes them locally,
-#   and manages subsequent upstream requests when required.
+#   intercepts their function calls, executes them locally, and manages
+#   follow-up upstream requests as needed. Intended as a compatibility
+#   mode for clients and workflows that rely on Gateway-managed
+#   orchestration.
 #
-#   Internal tool orchestration is currently supported only by:
-#     - openai
-#     - gemini
+#   Mutual exclusion:
+#     Must be false when `server.EnableMCP` is true.
 #
-#   This is a compatibility mode for clients and workflows
-#   that rely on Gateway-managed tool orchestration.
+#   Disabling this option does not prevent externally managed function
+#   calls or provider-native tools.
 #
-#   This option must be disabled when Server.EnableMCP is enabled.
+# EnableNativeWebSearch: (Optional)
+#   Enable the upstream provider's native web search capability.
 #
-#   Disabling this option does not prevent externally managed
-#   function calls or provider-native tool usage.
+#   Executed and managed by the upstream provider rather than the
+#   Gateway. Availability depends on the selected provider and model.
+#   Independent of `server.EnableMCP`, `EnableInternalTools`, and
+#   `web_search`.
 #
-# EnableNativeWebSearch:
-#   Whether to enable the provider's native web search capability.
+# state_ttl_days: (Optional)
+#   Maximum age (in days) at which a stored provider state ID remains
+#   eligible for conversation continuation.
 #
-#   Native web search is provided and managed by the upstream
-#   provider rather than executed by the Gateway.
+#   Configure conservatively based on the provider's actual server-side
+#   retention policy (which may vary by API tier or account settings).
+#   Expired state IDs are not used for continuation; this setting does
+#   not extend upstream state availability.
 #
-#   Availability depends on the selected provider and model.
+# state_retention_days: (Optional)
+#   Number of days to retain provider state records in the Gateway's
+#   local database before they become eligible for automatic cleanup.
 #
-#   This option is independent of EnableMCP, EnableInternalTools,
-#   and the external web_search configuration.
+#   Must be greater than or equal to `state_ttl_days`. Controls local
+#   retention only and does not affect upstream state validity.
 #
-# state_ttl_days:
-#   The maximum age, in days, at which a stored provider state ID
-#   remains eligible for conversation continuation.
+# max_output_tokens: (Required for claude; optional for others)
+#   Maximum output token budget per upstream request, including
+#   reasoning tokens.
 #
-#   This value should be configured conservatively according to
-#   the provider's actual server-side retention policy, which
-#   may vary by API tier or account settings.
+#   Claude requires an explicit limit. For other providers, leave unset
+#   unless you understand the provider's limits and need an override.
+#   Always check official model documentation, as limits vary by model.
 #
-#   Expired state IDs will no longer be used for continuation.
-#   This setting does not extend upstream state availability.
+# cache_control: (Optional; claude only)
+#   Enable automatic prompt caching for Claude requests and specify
+#   the cache lifetime.
 #
-# state_retention_days:
-#   The number of days to retain provider state records in the
-#   Gateway's local database before they become eligible for
-#   automatic cleanup.
+#   Supported values:
+#     5m - Five-minute cache lifetime.
+#     1h - One-hour cache lifetime.
 #
-#   This value must be greater than or equal to state_ttl_days.
-#   It controls local data retention only and does not affect
-#   the validity of upstream state IDs.
+#   Leave unset to disable automatic prompt caching by the Gateway.
+#
+#   Cache writes and reads are subject to provider-specific pricing.
+#   Longer cache lifetimes may incur higher cache write costs.
+#   Refer to the official provider documentation for pricing,
+#   model availability, and caching requirements.
+#
 #
 # models:
-#   A list of regular expressions used to filter available
-#   models from the upstream provider.
+#   List of regular expressions (Go `regexp` syntax) used to filter
+#   available models from the upstream provider.
 #
-#   Regular expressions must be compatible with Go's regexp
-#   package.
-#
-# error_code:
+# error_code: (Optional)
 #   Additional upstream error codes eligible for retry.
+#   Retry behavior is also governed by the Gateway's HTTP status
+#   handling and default retry policies.
 #
-#   Retry behavior is also subject to the Gateway's internal
-#   HTTP status handling and retry policies.
-#   If not configured, the default policy will be applied.
-#
-# max_output_tokens:
-#   Maximum output token budget per upstream request,
-#   including reasoning.
-#
-#   Claude requires an explicit output token limit.
-#   For other providers, leave this field unset unless you
-#   understand the provider's output limits and have a specific
-#   reason to override them.
-#
-#   Always consult the official model documentation before
-#   setting this value, including for Claude, as supported
-#   limits may vary by model.
-#
-# Uncomment the provider sections you intend to configure.
-# Remove the "{}" from the provider field when adding entries.
+# Uncomment the provider blocks below and remove `{}` from `provider`
+# to enable them.
 #
 
 provider: {}
@@ -281,7 +264,9 @@ provider: {}
   #
   # gemini:
   #   base_url: "https://generativelanguage.googleapis.com"
-  #   enable_native_web_search: true
+  #
+  #   EnableInternalTools: false
+  #   EnableNativeWebSearch: true
   #
   #   state_ttl_days: 53
   #   state_retention_days: 70
@@ -298,13 +283,13 @@ provider: {}
   #     - api_error
   #     - service_unavailable
 
-
   # ----------------------------------------------------------
   # Anthropic Claude
   # ----------------------------------------------------------
   #
   # claude:
   #   base_url: "https://api.anthropic.com"
+  #   cache_control: 5m
   #
   #   max_output_tokens: 80000
   #
@@ -314,12 +299,11 @@ provider: {}
   #     - '^claude-sonnet-[5-9]-[0-9]+$'
   #     - '^claude-haiku-[5-9]-[0-9]+$'
   #
-  #   error_code: (Optional)
+  #   error_code:
   #     - conflict_error
   #     - api_error
   #     - timeout_error
   #     - overloaded_error
-
 
   # ----------------------------------------------------------
   # xAI
@@ -330,7 +314,6 @@ provider: {}
   #
   #   models:
   #     - '^grok-(?:4\.[6-9]|[5-9]\.[0-9]+)$'
-
 
   # ----------------------------------------------------------
   # DeepSeek
@@ -347,5 +330,3 @@ provider: {}
 # ============================================================
 # End of Configuration
 # ============================================================
-
-

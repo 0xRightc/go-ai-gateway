@@ -1,4 +1,4 @@
-package buildbody
+package geminiConverter
 
 import (
 	"encoding/json/jsontext"
@@ -25,6 +25,7 @@ Package buildBody(Converter) 负责将 OpenAI Responses 协议转换为 Gemini I
    - input: "hello"
 
 - input内部Item接受content:string,这是Gateway规则,非Provider规则
+
 */
 
 type GeminiVisionStruct struct {
