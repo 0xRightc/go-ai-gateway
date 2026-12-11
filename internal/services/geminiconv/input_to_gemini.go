@@ -1,4 +1,4 @@
-package geminiConverter
+package geminiconv
 
 import (
 	"encoding/json/jsontext"

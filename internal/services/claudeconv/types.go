@@ -1,4 +1,4 @@
-package claudeConverter
+package claudeconv
 
 import (
 	"crypto/rand"

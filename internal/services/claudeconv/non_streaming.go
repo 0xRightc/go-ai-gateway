@@ -1,4 +1,4 @@
-package claudeConverter
+package claudeconv
 
 import (
 	"encoding/json/jsontext"

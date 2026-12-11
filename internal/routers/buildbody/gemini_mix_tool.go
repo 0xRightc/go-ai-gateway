@@ -4,14 +4,14 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
-	"go-ai-gateway/internal/services/geminiConverter"
+	"go-ai-gateway/internal/services/geminiconv"
 	"go-ai-gateway/internal/servicesCache"
 )
 
 func ResolveGeminiMixedTools(
-	input []geminiConverter.InputItemToGemini,
+	input []geminiconv.InputItemToGemini,
 	parentID string,
-	isStateful bool) ([]geminiConverter.InputItemToGemini, error) {
+	isStateful bool) ([]geminiconv.InputItemToGemini, error) {
 	// 兼容性限制：当前 OpenWebUI 不完整回传 Gemini Thinking 及其必要签名。
 	// Gemini 无状态工具续接要求保留完整的模型调用上下文，
 	// 仅凭前端回传的 function_call / function_result 无法可靠重建。
@@ -59,7 +59,7 @@ func ResolveGeminiMixedTools(
 
 		result := jsontext.Value(resultContent)
 
-		input = append(input, geminiConverter.InputItemToGemini{
+		input = append(input, geminiconv.InputItemToGemini{
 			Type:      "function_result",
 			Name:      &item.Name,
 			CallID:    &item.CallID,

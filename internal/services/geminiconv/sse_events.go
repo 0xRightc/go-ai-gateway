@@ -1,4 +1,4 @@
-package geminiConverter
+package geminiconv
 
 import (
 	"encoding/json/jsontext"
@@ -717,7 +717,7 @@ type GeminiInteraction struct {
 	Usage   GeminiUsage                `json:"usage"`
 	Model   string                     `json:"model"`
 	Created int64                      `json:"created_at"`
-	Output  []schemas.OpenaiOutputItem `json:"output"`
+	Output  []schemas.OpenaiOutputItem `json:"output,omitzero"`
 }
 
 // 流式与非流式响应共用 GeminiUsage，

@@ -8,12 +8,12 @@ import (
 	"go-ai-gateway/internal/infra"
 	"go-ai-gateway/internal/provider"
 	"go-ai-gateway/internal/schemas"
-	"go-ai-gateway/internal/services/claudeConverter"
+	"go-ai-gateway/internal/services/claudeconv"
 	"io"
 	"net/http"
 )
 
-func validateMessage(message []claudeConverter.InputItemToClaude) error {
+func validateMessage(message []claudeconv.InputItemToClaude) error {
 	if len(message) == 0 {
 		return fmt.Errorf("no input items provided: %s", provider.Claude)
 	}
@@ -33,7 +33,7 @@ func BuildClaudeBody(
 	//reader, fn := debugUtils.PrintTeeReaderJson(body)
 	//===============================
 
-	newDto, err := claudeConverter.NewClaudeRequestDto(
+	newDto, err := claudeconv.NewClaudeRequestDto(
 		body, appCtx.Settings.GetProviderConfig(provider.Claude))
 	if err != nil {
 		return schemas.Request{}, err
@@ -69,9 +69,9 @@ func BuildClaudeBody(
 
 	if webuiCtx.IsTask {
 		newDto.Stream = false
-		newDto.CacheControl = claudeConverter.CacheConfig{}
-		newDto.OutputConfig = claudeConverter.ClaudeOutputConfig{}
-		newDto.ThinkingConfig = claudeConverter.ThinkingConfig{}
+		newDto.CacheControl = claudeconv.CacheConfig{}
+		newDto.OutputConfig = claudeconv.ClaudeOutputConfig{}
+		newDto.ThinkingConfig = claudeconv.ThinkingConfig{}
 	} else {
 		newDto.Tools, err = infra.BuilderToolsHandler(
 			provider.Claude,

@@ -10,7 +10,7 @@ import (
 	"go-ai-gateway/internal/infra"
 	"go-ai-gateway/internal/provider"
 	"go-ai-gateway/internal/schemas"
-	"go-ai-gateway/internal/services/geminiConverter"
+	"go-ai-gateway/internal/services/geminiconv"
 	"io"
 	"log/slog"
 	"net/http"
@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-func validateInput(input []geminiConverter.InputItemToGemini) error {
+func validateInput(input []geminiconv.InputItemToGemini) error {
 	length := len(input)
 	if length == 0 {
 		return fmt.Errorf("no input items provided: %s", provider.Gemini)
@@ -34,7 +34,7 @@ func validateInput(input []geminiConverter.InputItemToGemini) error {
 	return nil
 }
 
-func buildStatefulInput(input []geminiConverter.InputItemToGemini) []geminiConverter.InputItemToGemini {
+func buildStatefulInput(input []geminiconv.InputItemToGemini) []geminiconv.InputItemToGemini {
 	start := len(input)
 
 	for _, item := range slices.Backward(input) {
@@ -59,12 +59,12 @@ func buildStatefulInput(input []geminiConverter.InputItemToGemini) []geminiConve
 // store: true 该键在不传的情况下默认为true,若显式设置为False,model后端依然会返回interactionID,但不再具有持久性,无法状态续接
 // openAI 有状态相似
 func getLastInteractionID(
-	newDto geminiConverter.GeminiResponse,
+	newDto geminiconv.GeminiResponse,
 	header frontend.HeadersMeta,
 	ctx context.Context,
 	db *database.DBStore,
 	stateTTL *uint64,
-) (geminiConverter.GeminiResponse, error) {
+) (geminiconv.GeminiResponse, error) {
 	if stateTTL == nil {
 		return newDto, nil
 	}
@@ -123,7 +123,7 @@ func BuildGeminiBody(
 	webuiCtx frontend.HeadersMeta,
 	ctx context.Context) (schemas.Request, error) {
 	providerConfig := appCtx.Settings.GetProviderConfig(provider.Gemini)
-	newDto := geminiConverter.NewGeminiResponse()
+	newDto := geminiconv.NewGeminiResponse()
 
 	//===============================
 	//debugUtils.PrintReaderJson(body)
@@ -156,7 +156,7 @@ func BuildGeminiBody(
 
 	newDto.ResolveFunctionNames()
 
-	newDto.Input = slices.DeleteFunc(newDto.Input, func(item geminiConverter.InputItemToGemini) bool {
+	newDto.Input = slices.DeleteFunc(newDto.Input, func(item geminiconv.InputItemToGemini) bool {
 		return item.IsSkip
 	})
 

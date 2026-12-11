@@ -1,4 +1,4 @@
-package claudeConverter
+package claudeconv
 
 import (
 	"encoding/json/jsontext"
@@ -131,7 +131,7 @@ func (t *ToolToClaude) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	baseMap := *t
 	inputSchema, ok := baseMap["parameters"]
 	if !ok {
-		return fmt.Errorf("claudeConverter tool does not have a 'parameters' property")
+		return fmt.Errorf("claudeconv tool does not have a 'parameters' property")
 	}
 
 	baseMap["input_schema"] = inputSchema
@@ -154,7 +154,7 @@ type SnapContentItem ContentItem
 
 func (c *ContentItem) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	if err := json.UnmarshalDecode(dec, (*SnapContentItem)(c)); err != nil {
-		return fmt.Errorf("claudeConverter unmarshalling content item: %w", err)
+		return fmt.Errorf("claudeconv unmarshalling content item: %w", err)
 	}
 
 	switch c.Type {
@@ -170,7 +170,7 @@ func (c *ContentItem) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return nil
 
 	default:
-		return fmt.Errorf("claudeConverter content item type %s is not supported", c.Type)
+		return fmt.Errorf("claudeconv content item type %s is not supported", c.Type)
 
 	}
 
@@ -184,7 +184,7 @@ func (t *ContentItems) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	case '"':
 		token, err := dec.ReadToken()
 		if err != nil {
-			return fmt.Errorf("claudeConverter ContentItems cannot read token: %w", err)
+			return fmt.Errorf("claudeconv ContentItems cannot read token: %w", err)
 		}
 
 		*t = ContentItems{{
@@ -197,7 +197,7 @@ func (t *ContentItems) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return errors.ErrUnsupported
 
 	default:
-		return fmt.Errorf("claudeConverter invalid JSON content item type %q", dec.PeekKind())
+		return fmt.Errorf("claudeconv invalid JSON content item type %q", dec.PeekKind())
 
 	}
 }
@@ -217,7 +217,7 @@ type SnapInputItemToClaude InputItemToClaude
 
 func (item *InputItemToClaude) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	if err := json.UnmarshalDecode(dec, (*SnapInputItemToClaude)(item)); err != nil {
-		return fmt.Errorf("claudeConverter input_item_to_claude: %w", err)
+		return fmt.Errorf("claudeconv input_item_to_claude: %w", err)
 	}
 
 	if item.Type == nil {
@@ -289,7 +289,7 @@ func (item *InputItemToClaude) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 
 		if err := json.Unmarshal(item.FuncExtra, &reasoning); err != nil {
-			return fmt.Errorf("claudeConverter reasoning input_item_to_claude: %w", err)
+			return fmt.Errorf("claudeconv reasoning input_item_to_claude: %w", err)
 		}
 
 		if reasoning.EncryptedContent == "" {
@@ -310,7 +310,7 @@ func (item *InputItemToClaude) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			Signature: reasoning.EncryptedContent,
 		})
 		if err != nil {
-			return fmt.Errorf("claudeConverter reasoning input_item_to_claude: %w", err)
+			return fmt.Errorf("claudeconv reasoning input_item_to_claude: %w", err)
 		}
 
 		content := ContentItems{{Type: "thinking", Extra: dataBytes}}
@@ -362,11 +362,11 @@ func (item *InputItemToClaude) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 
 		if err := json.Unmarshal(item.FuncExtra, &baseFuncCall); err != nil {
-			return fmt.Errorf("claudeConverter input_item_to_claude(function_call): %w", err)
+			return fmt.Errorf("claudeconv input_item_to_claude(function_call): %w", err)
 		}
 
 		if baseFuncCall.CallID == "" || baseFuncCall.Name == "" || baseFuncCall.Arguments == "" {
-			return fmt.Errorf("claudeConverter Context conversion: missing arguments for func_call ")
+			return fmt.Errorf("claudeconv Context conversion: missing arguments for func_call ")
 		}
 
 		item.FuncExtra = nil
@@ -390,7 +390,7 @@ func (item *InputItemToClaude) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		})
 
 		if err != nil {
-			return fmt.Errorf("claudeConverter input_item_to_claude: %w, base_data: %q", err, baseFuncCall)
+			return fmt.Errorf("claudeconv input_item_to_claude: %w, base_data: %q", err, baseFuncCall)
 		}
 
 		item.Content = ContentItems{{Type: "tool_use", Extra: dataBytes}}
@@ -402,7 +402,7 @@ func (item *InputItemToClaude) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 
 		if err := json.Unmarshal(item.FuncExtra, &baseFuncCallOutput); err != nil {
-			return fmt.Errorf("claudeConverter input_item_to_claude(function_call_output): %w", err)
+			return fmt.Errorf("claudeconv input_item_to_claude(function_call_output): %w", err)
 		}
 
 		if !baseFuncCallOutput.Output.IsValid() || baseFuncCallOutput.Output.Kind() != '"' {
@@ -426,7 +426,7 @@ func (item *InputItemToClaude) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		})
 
 		if err != nil {
-			return fmt.Errorf("claudeConverter input_item_to_claude(function_call_output): %w", err)
+			return fmt.Errorf("claudeconv input_item_to_claude(function_call_output): %w", err)
 		}
 
 		item.Content = ContentItems{{Type: "tool_result", Extra: dataBytes}}
@@ -450,7 +450,7 @@ func (c *ResponsesReasoning) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	}
 
 	if err := json.UnmarshalDecode(dec, (*SnapResponseReasoning)(c), provider.GearUnmarshalOptions(provider.Claude)); err != nil {
-		return fmt.Errorf("claudeConverter response_reasoning: %w", err)
+		return fmt.Errorf("claudeconv response_reasoning: %w", err)
 	}
 	return nil
 }
@@ -527,7 +527,7 @@ func (c *ClaudeRequestDto) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		(*SnapCladeRequestDto)(c),
 		provider.GearUnmarshalOptions(provider.Claude)); err != nil {
 
-		return fmt.Errorf("claudeConverter claude_request_dto: %w", err)
+		return fmt.Errorf("claudeconv claude_request_dto: %w", err)
 	}
 
 	if c.NativeReasoning == nil {
@@ -551,7 +551,7 @@ func (c *ClaudeRequestDto) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 func NewClaudeRequestDto(body io.ReadCloser, pCfg configstore.ProviderConfig) (ClaudeRequestDto, error) {
 	var claudeSchema ClaudeRequestDto
 	if err := json.UnmarshalRead(body, &claudeSchema); err != nil {
-		return claudeSchema, fmt.Errorf("claudeConverter claude_request_dto: %w", err)
+		return claudeSchema, fmt.Errorf("claudeconv claude_request_dto: %w", err)
 	}
 
 	if claudeSchema.MaxTokens == nil {

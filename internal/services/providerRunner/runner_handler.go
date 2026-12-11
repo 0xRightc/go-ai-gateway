@@ -8,8 +8,8 @@ import (
 	"go-ai-gateway/internal/appcontext"
 	"go-ai-gateway/internal/provider"
 	"go-ai-gateway/internal/schemas"
-	"go-ai-gateway/internal/services/claudeConverter"
-	"go-ai-gateway/internal/services/geminiConverter"
+	"go-ai-gateway/internal/services/claudeconv"
+	"go-ai-gateway/internal/services/geminiconv"
 	"go-ai-gateway/internal/services/sse"
 	"io"
 	"iter"
@@ -27,12 +27,12 @@ type NonStreamConverter func(io.ReadCloser) ([]byte, error)
 var TransformMapping = map[provider.Name]ResponseTransform{
 	provider.Openai: PassthroughTransform,
 	provider.Gemini: WrapTransform(
-		geminiConverter.NonStreamConverter,
-		geminiConverter.NewStreamConverter,
+		geminiconv.NonStreamConverter,
+		geminiconv.NewStreamConverter,
 	),
 	provider.Claude: WrapTransform(
-		claudeConverter.NonStreamConverter,
-		claudeConverter.NewStreamConverter,
+		claudeconv.NonStreamConverter,
+		claudeconv.NewStreamConverter,
 	),
 }
 
