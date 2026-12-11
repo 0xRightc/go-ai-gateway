@@ -32,29 +32,6 @@ import (
 本模块不保证所有协议能力均可实现完全无损的异构转换。
 */
 
-/*
-TODO: 统一上游请求的确定性 JSON 序列化策略。
-
-Go Map 的遍历顺序及 JSON v2 默认序列化行为可能导致 JSON Object
-的字段顺序在不同请求之间发生变化。
-
-对于采用前缀匹配机制的 Prompt Caching，即使请求内容在 JSON
-语义上完全一致，字段顺序变化仍可能影响部分上游厂商的缓存复用，
-尤其是无状态请求中反复重建的历史工具调用及嵌套 JSON 对象。
-
-待所有 Provider 接入完成后，统一评估并设计序列化出口的公共抽象，
-研究以下选项及其适用范围：
-
-  - json.Deterministic(true)
-  - jsontext.ReorderRawObjects(true)
-
-同时评估自定义序列化钩子、Raw JSON、工具定义顺序以及历史上下文
-重建行为对缓存一致性、序列化性能和协议语义的影响。
-
-当前阶段暂不修改各 Provider 的独立序列化逻辑，
-避免在整体架构尚未稳定前引入局部抽象或重复实现。
-*/
-
 type DataType struct {
 	File  string `json:"file_data"`
 	Image string `json:"image_url"`
@@ -252,7 +229,62 @@ func (item *InputItemToClaude) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		item.IsSkip = true
 
 	case "reasoning":
+		/*
+					Claude Thinking Block 与 OpenAI Reasoning Item 的异构映射说明。
+
+					一、协议结构差异
+					OpenAI 的单个 Reasoning Item 可以包含多个 summary 元素，
+					而 Claude 的单个 Thinking Block 使用 string 类型的 thinking 字段，
+					并持有独立的 signature。
+
+					Gateway 在响应转换阶段保持 Thinking Block 与 Reasoning Item
+					一一对应，因此由 Gateway 转换产生的单个 Claude Reasoning Item，
+					其 summary 数量只可能为 0 或 1。
+
+					二、上游实际行为（2026-12-10，claude-haiku-5-5 抓包实测）
+					在 adaptive thinking + summarized 模式下进行工具调用续接测试：
+
+					1. thinking 为空字符串，signature 保持原样：请求成功。
+					2. thinking 修改为任意测试文本，signature 保持原样：请求成功。
+					3. thinking 字段完全缺失：HTTP 400，Field required。
+					4. thinking 与 signature 均为空字符串：HTTP 400。
+					5. 完全省略 Thinking Block：请求成功。
+
+					上述实验表明，在本次测试场景中，thinking 字段必须存在，
+					但服务端未强制校验可见摘要文本与原始 signature 的一致性。
+					省略整个 Thinking Block 可以完成请求，但可能损失推理连续性。
+
+					三、Gateway 转换策略
+					1. encrypted_content 为空时，跳过整个 Reasoning Item，
+					   避免向上游提交无效的 Thinking Block。
+					2. summary 数量恰好为 1 时，还原其 text 至 thinking。
+					3. summary 数量为 0 或大于 1 时，thinking 保持空字符串，
+					   不进行截取、拼接或其他缺乏协议语义依据的转换。
+					4. thinking 字段不得使用 omitempty 或 omitzero，
+					   即使为空字符串，也必须参与 JSON 序列化。
+
+					四、责任边界
+					Gateway 仅保证自身产生的 Claude Thinking 数据在同一 Provider、
+					同一工具调用轮次内的映射正确性，不保证跨 Provider 或跨模型
+					迁移后的推理状态兼容性。
+
+					summary 数量为 1 不代表该 Reasoning Item 一定来源于 Claude，
+					encrypted_content 非空也不代表其内容一定是有效的 Claude signature。
+
+					当前实现不额外查询数据库识别推理状态来源，也不维护独立的
+					Thinking 状态存储，仅根据现有报文执行转换与必要的降级处理。
+
+					以上容错行为来自特定模型及 API 实现的实际测试，
+					不代表官方协议承诺，也不保证未来版本维持相同行为。
+
+				    详细测试结果请见:
+			        https://github.com/0xRightc/llm-api-payloads/blob/main/claude/thinking_roundtrip_validation.md
+		*/
 		var reasoning struct {
+			Summary []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"summary"`
 			EncryptedContent string `json:"encrypted_content"`
 		}
 
@@ -260,10 +292,21 @@ func (item *InputItemToClaude) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return fmt.Errorf("claudeConverter reasoning input_item_to_claude: %w", err)
 		}
 
+		if reasoning.EncryptedContent == "" {
+			item.IsSkip = true
+			return nil
+		}
+
+		var summaryToThinking string
+		if len(reasoning.Summary) == 1 {
+			summaryToThinking = reasoning.Summary[0].Text
+		}
+
 		dataBytes, err := json.Marshal(struct {
 			Thinking  string `json:"thinking"`
 			Signature string `json:"signature"`
 		}{
+			Thinking:  summaryToThinking,
 			Signature: reasoning.EncryptedContent,
 		})
 		if err != nil {

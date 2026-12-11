@@ -9,18 +9,18 @@ import (
 	"runtime/debug"
 )
 
-type HandleStreamMW interface {
+type StreamConverter interface {
 	ConvertRun(line []byte) ([]byte, bool, error)
 }
 
-func StreamMW[T HandleStreamMW](resp io.ReadCloser, handle T) io.ReadCloser {
+func TransformStream[T StreamConverter](resp io.ReadCloser, handle T) io.ReadCloser {
 	reader, writer := io.Pipe()
 
 	go func() {
 		defer func() {
 			if p := recover(); p != nil {
 				err := fmt.Errorf("panic: %v", p)
-				slog.Error("GeminiMiddleware err",
+				slog.Error("stream transformation panic",
 					"error", err,
 					"stack", string(debug.Stack()))
 

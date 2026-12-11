@@ -6,7 +6,6 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"go-ai-gateway/internal/services/sse"
-	"io"
 )
 
 type ItemType string
@@ -52,7 +51,7 @@ type DeltaRoute struct {
 	} `json:"delta"`
 }
 
-type GeminiMiddleware struct {
+type GeminiStreamConverter struct {
 	state          map[int64]*GeminiMwState
 	allowLoss      map[int64]struct{}
 	CompletedEvent []byte
@@ -60,20 +59,20 @@ type GeminiMiddleware struct {
 	NextOutPutIndex int64
 }
 
-func NewGeminiMiddleware() *GeminiMiddleware {
-	return &GeminiMiddleware{
+func NewStreamConverter() *GeminiStreamConverter {
+	return &GeminiStreamConverter{
 		state:     make(map[int64]*GeminiMwState),
 		allowLoss: make(map[int64]struct{}),
 	}
 }
 
-func (m *GeminiMiddleware) allocateOutputIndex() int64 {
+func (m *GeminiStreamConverter) allocateOutputIndex() int64 {
 	index := m.NextOutPutIndex
 	m.NextOutPutIndex++
 	return index
 }
 
-func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
+func (m *GeminiStreamConverter) Translate(line []byte) ([]byte, bool, error) {
 	if len(m.CompletedEvent) != 0 {
 		after, ok := bytes.CutPrefix(line, []byte("data:"))
 		if !ok {
@@ -403,17 +402,7 @@ func (m *GeminiMiddleware) Translate(line []byte) ([]byte, bool, error) {
 
 }
 
-func NonStreamMW(resp io.ReadCloser) ([]byte, error) {
-	geminiResp := GeminiNativeResponse{}
-
-	if err := json.UnmarshalRead(resp, &geminiResp); err != nil {
-		return nil, err
-	}
-
-	return json.Marshal(geminiResp)
-}
-
-func (m *GeminiMiddleware) ConvertRun(line []byte) ([]byte, bool, error) {
+func (m *GeminiStreamConverter) ConvertRun(line []byte) ([]byte, bool, error) {
 	if !bytes.HasPrefix(line, []byte("data:")) {
 		return nil, false, nil
 	}

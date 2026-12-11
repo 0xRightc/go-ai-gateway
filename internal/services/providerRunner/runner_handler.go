@@ -8,6 +8,7 @@ import (
 	"go-ai-gateway/internal/appcontext"
 	"go-ai-gateway/internal/provider"
 	"go-ai-gateway/internal/schemas"
+	"go-ai-gateway/internal/services/claudeConverter"
 	"go-ai-gateway/internal/services/geminiConverter"
 	"go-ai-gateway/internal/services/sse"
 	"io"
@@ -16,14 +17,44 @@ import (
 
 type ResponseTransform func(io.ReadCloser, bool) (io.ReadCloser, error)
 
-// RunnerFunc1 转换响应读取接口。
+// ResponseTransform 转换响应读取接口。
 // 原始 body 由 RunnerHandler 负责关闭。
 // 返回的 reader 由 RunnerHandler 单独关闭；
 // 其 Close 不得再次关闭原始 body。
 
+type NonStreamConverter func(io.ReadCloser) ([]byte, error)
+
 var TransformMapping = map[provider.Name]ResponseTransform{
-	provider.Gemini: GeminiTransform,
-	provider.Openai: OpenaiTransform,
+	provider.Openai: PassthroughTransform,
+	provider.Gemini: WrapTransform(
+		geminiConverter.NonStreamConverter,
+		geminiConverter.NewStreamConverter,
+	),
+	provider.Claude: WrapTransform(
+		claudeConverter.NonStreamConverter,
+		claudeConverter.NewStreamConverter,
+	),
+}
+
+func PassthroughTransform(body io.ReadCloser, _ bool) (io.ReadCloser, error) {
+	return io.NopCloser(body), nil
+}
+
+func WrapTransform[T sse.StreamConverter](nonStream NonStreamConverter, streamFactory func() T) ResponseTransform {
+	return func(body io.ReadCloser, isStream bool) (io.ReadCloser, error) {
+		if !isStream {
+			dataBytes, err := nonStream(body)
+			if err != nil {
+				return nil, err
+			}
+			return io.NopCloser(bytes.NewReader(dataBytes)), nil
+		}
+
+		streamHandler := streamFactory()
+		reader := sse.TransformStream(body, streamHandler)
+		return reader, nil
+	}
+
 }
 
 func EventRead(buf *bufio.Reader) ([]byte, error) {
@@ -94,7 +125,7 @@ func RunnerHandler(transform ResponseTransform, appCtx *appcontext.AppCtx, dto s
 
 			if !bytes.HasSuffix(event, []byte("\n\n")) &&
 				!bytes.HasSuffix(event, []byte("\n\r\n")) {
-				yield(nil, fmt.Errorf("invalid SSE event boundary: len=%d, raw=%q, readErr=%v",
+				yield(nil, fmt.Errorf("invalid SSE event boundary: len=%d, raw=%q, readErr=%w",
 					len(event), event, err))
 				return
 			}
@@ -105,23 +136,4 @@ func RunnerHandler(transform ResponseTransform, appCtx *appcontext.AppCtx, dto s
 		}
 
 	}
-}
-
-func GeminiTransform(body io.ReadCloser, isStream bool) (io.ReadCloser, error) {
-	if !isStream {
-		dataBytes, err := geminiConverter.NonStreamMW(body)
-		if err != nil {
-			return nil, err
-		}
-		return io.NopCloser(bytes.NewReader(dataBytes)), nil
-	}
-
-	handle := geminiConverter.NewGeminiMiddleware()
-	reader := sse.StreamMW(body, handle)
-	return reader, nil
-}
-
-func OpenaiTransform(body io.ReadCloser, stream bool) (io.ReadCloser, error) {
-	_ = stream
-	return io.NopCloser(body), nil
 }

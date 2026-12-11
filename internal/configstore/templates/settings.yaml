@@ -180,6 +180,12 @@ web_search: {}
 #   Independent of `server.EnableMCP`, `EnableInternalTools`, and
 #   `web_search`.
 #
+#   Note: Claude native server-side tools are intentionally unsupported
+#   under the current Gateway architecture due to incompatible native
+#   execution state and protocol round-trip requirements.
+#   Enabling this option for Claude has no effect.
+#   Standard function tools and MCP tools are unaffected.
+#
 # state_ttl_days: (Optional)
 #   Maximum age (in days) at which a stored provider state ID remains
 #   eligible for conversation continuation.

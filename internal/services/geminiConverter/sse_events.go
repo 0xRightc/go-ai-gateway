@@ -72,7 +72,7 @@ func (g ErrorGemini) GeminiTo() ([]byte, bool, error) {
 //	errData, err := parseSSEEvent[ErrorGemini](line)
 //	if err != nil {
 //		return nil, false, fmt.Errorf(
-//			"GeminiMiddleware  route 'error' Unmarshal err: %w, rawLine: %s", err, string(line))
+//			"GeminiStreamConverter  route 'error' Unmarshal err: %w, rawLine: %s", err, string(line))
 //	}
 //
 //	return nil, false, fmt.Errorf(

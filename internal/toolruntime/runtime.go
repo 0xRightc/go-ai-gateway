@@ -94,15 +94,26 @@ func NewToolsCore(
 }
 
 var ProviderNativeTools = map[provider.Name][]map[string]jsontext.Value{
+	// Claude 原生 Server Tools 暂不开放。
+	// 当前 Gateway 以 OpenAI Responses 为统一协议，不维护 Claude 原生
+	// Content Blocks 的完整历史状态。
+	//
+	// Claude Server Tools 可能包含目标协议无法承载的原生执行状态。
+	// Web Search 抓包实测表明，丢弃或修改相关工具结果可能导致历史
+	// 回答语义异常，甚至触发 Thinking Block 一致性校验错误。
+	//
+	// 在当前架构约束下，不保证 Claude 原生 Server Tools 的无损往返，
+	// 因此不予注册。普通 Function Tools 不受此限制。
+
 	provider.Openai: {
 		{"type": jsontext.Value(`"web_search"`)},
 	},
 	provider.Gemini: {
 		{"type": jsontext.Value(`"google_search"`), "search_types": jsontext.Value(`["web_search"]`)},
 	},
-	provider.Claude: {
-		{"type": jsontext.Value(`"web_search_20260318"`), "name": jsontext.Value(`"web_search"`)},
-	},
+	//provider.Claude: {
+	//	{"type": jsontext.Value(`"web_search_20260318"`), "name": jsontext.Value(`"web_search"`)},
+	//},
 }
 
 func (t *ToolsCore) GetNativeTools(name provider.Name) []map[string]jsontext.Value {

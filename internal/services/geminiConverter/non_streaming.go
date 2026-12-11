@@ -6,6 +6,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"io"
 	"log/slog"
 	"slices"
 	"time"
@@ -255,4 +256,14 @@ func (g GeminiNativeResponse) MarshalJSONTo(enc *jsontext.Encoder) error {
 		Model:     g.Model,
 		Output:    g.Steps,
 	})
+}
+
+func NonStreamConverter(resp io.ReadCloser) ([]byte, error) {
+	geminiResp := GeminiNativeResponse{}
+
+	if err := json.UnmarshalRead(resp, &geminiResp); err != nil {
+		return nil, err
+	}
+
+	return json.Marshal(geminiResp)
 }
