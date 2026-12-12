@@ -29,9 +29,18 @@ type BlockMetadata struct {
 	signature string
 }
 
+type statefulData struct {
+	statefulID string
+	createdAt  int64
+	Model      string
+}
+
 type ClaudeStreamConverter struct {
 	BlockState      map[int64]*BlockMetadata
 	nextOutputIndex int64
+
+	statefulMeta   statefulData
+	CompletedEvent []byte
 }
 
 func NewStreamConverter() *ClaudeStreamConverter {
@@ -49,7 +58,7 @@ func (c *ClaudeStreamConverter) doubleCheck(index int64) error {
 
 func (c *ClaudeStreamConverter) missingCheck(index int64) error {
 	if _, exists := c.BlockState[index]; !exists {
-		return fmt.Errorf("block %d does not exists", index)
+		return fmt.Errorf("block %d does not exist", index)
 	}
 	return nil
 }
@@ -68,13 +77,13 @@ func (c *ClaudeStreamConverter) transform(line []byte) ([]byte, bool, error) {
 
 	switch routeData.Type {
 	case "error":
-		return normalConv[ClaudeSSEError](line)
+		return claudeError(line)
 
 	case "ping":
 		return nil, false, nil
 
 	case "message_start":
-		return normalConv[MessageStart](line)
+		return c.messageStart(line)
 
 	case "content_block_start":
 		startRouteData, err := sse.ParseSSEEvent[ContentBlockStart](line)
@@ -193,6 +202,8 @@ func (c *ClaudeStreamConverter) transform(line []byte) ([]byte, bool, error) {
 			return nil, false, fmt.Errorf("claude_stream: content block stop schema not found")
 		}
 
+		defer delete(c.BlockState, stopSchema.Index)
+
 		switch state.blockType {
 		case BlockThinking:
 			return thinkingStop(state)
@@ -209,9 +220,26 @@ func (c *ClaudeStreamConverter) transform(line []byte) ([]byte, bool, error) {
 				state.blockType,
 			)
 		}
+
+	//	claude 与Gemini 同样无completed事件，且usage等信息暴露于message_stop之前
+	// 此处仅收集，并不发放
+	case "message_delta":
+		return c.buildCompletedEvent(line)
+
+	case "message_stop":
+		if len(c.CompletedEvent) == 0 {
+			return nil, false, fmt.Errorf("claude_stream: message_stop received without a terminal response event")
+		}
+		return c.CompletedEvent, true, nil
+
+	default:
+		return nil, false, fmt.Errorf(
+			"claude_stream: unsupported event type: %q",
+			routeData.Type,
+		)
+
 	}
 
-	return nil, false, nil
 }
 
 func (c *ClaudeStreamConverter) ConvertRun(line []byte) ([]byte, bool, error) {

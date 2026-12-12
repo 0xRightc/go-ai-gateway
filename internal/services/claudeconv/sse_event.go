@@ -13,14 +13,6 @@ type ClaudeToOpenai interface {
 	ClaudeTo() ([]byte, bool, error)
 }
 
-func normalConv[T ClaudeToOpenai](line []byte) ([]byte, bool, error) {
-	schema, err := sse.ParseSSEEvent[T](line)
-	if err != nil {
-		return nil, false, err
-	}
-	return schema.ClaudeTo()
-}
-
 // EventRouteData Routing SSE Events
 type EventRouteData struct {
 	Type string `json:"type"`
@@ -60,9 +52,18 @@ func (c ClaudeSSEError) ClaudeTo() ([]byte, bool, error) {
 	return event, true, nil
 }
 
+func claudeError(line []byte) ([]byte, bool, error) {
+	schema, err := sse.ParseSSEEvent[ClaudeSSEError](line)
+	if err != nil {
+		return nil, false, err
+	}
+	return schema.ClaudeTo()
+}
+
 // MessageStart to OpenAI created
 type MessageStart struct {
-	Message struct {
+	CreatedAt int64 `json:"-"`
+	Message   struct {
 		Model string `json:"model"`
 		Id    string `json:"id"`
 	} `json:"message"`
@@ -76,8 +77,6 @@ type MessageToCreatedEvent struct {
 }
 
 func (c MessageStart) ClaudeTo() ([]byte, bool, error) {
-	cratedAt := time.Now().Unix()
-
 	schema := struct {
 		Type     string                `json:"type"`
 		Response MessageToCreatedEvent `json:"response"`
@@ -87,7 +86,7 @@ func (c MessageStart) ClaudeTo() ([]byte, bool, error) {
 			ID:        c.Message.Id,
 			Model:     c.Message.Model,
 			Object:    "response",
-			CreatedAt: cratedAt,
+			CreatedAt: c.CreatedAt,
 			Status:    "in_progress",
 		},
 	}
@@ -105,6 +104,23 @@ func (c MessageStart) ClaudeTo() ([]byte, bool, error) {
 	}
 
 	return append(createdEvent, progressEvent...), true, nil
+}
+
+func (c *ClaudeStreamConverter) messageStart(line []byte) ([]byte, bool, error) {
+	schema, err := sse.ParseSSEEvent[MessageStart](line)
+	if err != nil {
+		return nil, false, err
+	}
+	createdAt := time.Now().Unix()
+	schema.CreatedAt = createdAt
+
+	c.statefulMeta = statefulData{
+		statefulID: schema.Message.Id,
+		Model:      schema.Message.Model,
+		createdAt:  createdAt,
+	}
+
+	return schema.ClaudeTo()
 }
 
 // ===========================
@@ -771,4 +787,69 @@ func toolStop(state *BlockMetadata) ([]byte, bool, error) {
 		return nil, false, fmt.Errorf("encode tool stop: %w", err)
 	}
 	return slices.Concat(argsDoneEvent, outputItemEvent), true, nil
+}
+
+// ===========================
+// MessageDelta to OpenaiCompleted
+// ===========================
+
+type MessageDelta struct {
+	Delta struct {
+		StopReason StopReasonToStatus `json:"stop_reason"`
+	} `json:"delta"`
+	Usage ClaudeUsage `json:"usage"`
+}
+
+// ToOpenaiCompleted.ClaudeUsage 流式与非流式响应共用 ClaudeUsage，
+// 通过 MarshalJSONTo 统一完成 Usage 到 OpenAI Responses 协议的映射。
+
+type ToOpenaiCompleted struct {
+	ID                string         `json:"id"`
+	Model             string         `json:"model"`
+	Object            string         `json:"object"`
+	CreatedAt         int64          `json:"created_at"`
+	Status            string         `json:"status"`
+	IncompleteDetails jsontext.Value `json:"incomplete_details"`
+	Usage             ClaudeUsage    `json:"usage"`
+}
+
+func (c *ClaudeStreamConverter) buildCompletedEvent(line []byte) ([]byte, bool, error) {
+	schema, err := sse.ParseSSEEvent[MessageDelta](line)
+	if err != nil {
+		return nil, false, fmt.Errorf("parse BuildCompletedEvent: %w", err)
+	}
+
+	status, incomplete, err := schema.Delta.StopReason.ToResponsesStatus()
+	if err != nil {
+		return nil, false, fmt.Errorf("claude_stream: stop reason conversion failed: %w", err)
+	}
+
+	completedType := "response" + status
+
+	response := ToOpenaiCompleted{
+		ID:                c.statefulMeta.statefulID,
+		Model:             c.statefulMeta.Model,
+		Object:            "response",
+		CreatedAt:         c.statefulMeta.createdAt,
+		Status:            status,
+		IncompleteDetails: incomplete,
+		Usage:             schema.Usage,
+	}
+
+	completed := struct {
+		Type     string            `json:"type"`
+		Response ToOpenaiCompleted `json:"response"`
+	}{
+		Type:     completedType,
+		Response: response,
+	}
+
+	event, err := sse.EncodeEvent(completed.Type, completed)
+	if err != nil {
+		return nil, false, fmt.Errorf("encode BuildCompletedEvent: %w", err)
+	}
+
+	c.CompletedEvent = event
+
+	return nil, false, nil
 }
