@@ -1,4 +1,4 @@
-package openaiAdapter
+package openaiadapter
 
 import (
 	"cmp"

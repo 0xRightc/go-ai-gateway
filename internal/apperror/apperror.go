@@ -1,4 +1,4 @@
-package exceptions
+package apperror
 
 import (
 	"encoding/json"

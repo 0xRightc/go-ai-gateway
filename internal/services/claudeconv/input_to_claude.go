@@ -121,25 +121,25 @@ type ToolConfig struct {
 
 type ToolToClaude map[string]jsontext.Value
 
-type SnapToolToClaude ToolToClaude
-
-func (t *ToolToClaude) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	if err := json.UnmarshalDecode(dec, (*SnapToolToClaude)(t)); err != nil {
-		return err
-	}
-
-	baseMap := *t
-	inputSchema, ok := baseMap["parameters"]
-	if !ok {
-		return fmt.Errorf("claudeconv tool does not have a 'parameters' property")
-	}
-
-	baseMap["input_schema"] = inputSchema
-	delete(baseMap, "parameters")
-	delete(baseMap, "type")
-
-	return nil
-}
+//type SnapToolToClaude ToolToClaude
+//
+//func (t *ToolToClaude) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+//	if err := json.UnmarshalDecode(dec, (*SnapToolToClaude)(t)); err != nil {
+//		return err
+//	}
+//
+//	baseMap := *t
+//	inputSchema, ok := baseMap["parameters"]
+//	if !ok {
+//		return fmt.Errorf("claudeconv tool does not have a 'parameters' property")
+//	}
+//
+//	baseMap["input_schema"] = inputSchema
+//	delete(baseMap, "parameters")
+//	delete(baseMap, "type")
+//
+//	return nil
+//}
 
 type ContentItem struct {
 	Type string `json:"type"`

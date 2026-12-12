@@ -5,8 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"go-ai-gateway/internal/apperror"
 	"go-ai-gateway/internal/configstore"
-	"go-ai-gateway/internal/exceptions"
 	"go-ai-gateway/internal/provider"
 	"go-ai-gateway/internal/schemas"
 	"log/slog"
@@ -88,7 +88,7 @@ func (c *APIClient) initClient(settings *configstore.Settings) {
 func (c *APIClient) getHeaders(name provider.Name) (http.Header, error) {
 	config, ok := c.endpoints[name]
 	if !ok {
-		return nil, &exceptions.GatewayError{
+		return nil, &apperror.GatewayError{
 			Message:    fmt.Sprintf("%s API Key 未配置", name),
 			Code:       "provider_key_missing",
 			HTTPStatus: http.StatusInternalServerError,
@@ -101,7 +101,7 @@ func (c *APIClient) getHeaders(name provider.Name) (http.Header, error) {
 func (c *APIClient) buildRequest(reqDTO schemas.Request) (*http.Request, error) {
 	config, ok := c.endpoints[reqDTO.Provider]
 	if !ok {
-		return nil, &exceptions.GatewayError{
+		return nil, &apperror.GatewayError{
 			Message:    fmt.Sprintf("provider %s not supported", reqDTO.Provider),
 			Code:       "provider_not_supported",
 			HTTPStatus: http.StatusBadRequest,
@@ -110,7 +110,7 @@ func (c *APIClient) buildRequest(reqDTO schemas.Request) (*http.Request, error) 
 
 	fullUrl, err := url.JoinPath(config.BaseUrl, reqDTO.Path)
 	if err != nil {
-		return nil, &exceptions.GatewayError{
+		return nil, &apperror.GatewayError{
 			Message:    err.Error(),
 			Code:       "invalid_path",
 			HTTPStatus: http.StatusBadRequest,
@@ -125,7 +125,7 @@ func (c *APIClient) buildRequest(reqDTO schemas.Request) (*http.Request, error) 
 	)
 
 	if err != nil {
-		return nil, &exceptions.GatewayError{
+		return nil, &apperror.GatewayError{
 			Message:    err.Error(),
 			Code:       "invalid_body",
 			HTTPStatus: http.StatusBadRequest,
@@ -158,7 +158,7 @@ func (c *APIClient) DoRun(reqDTO schemas.Request) (*http.Response, error) {
 
 			currentReq.Body, err = currentReq.GetBody()
 			if err != nil {
-				return nil, &exceptions.GatewayError{
+				return nil, &apperror.GatewayError{
 					Message:    err.Error(),
 					Code:       "GetBody_invalid",
 					HTTPStatus: http.StatusInternalServerError,
@@ -171,7 +171,7 @@ func (c *APIClient) DoRun(reqDTO schemas.Request) (*http.Response, error) {
 		if err != nil {
 			if ctxErr := currentReq.Context().Err(); ctxErr != nil {
 				if errors.Is(ctxErr, context.DeadlineExceeded) {
-					return nil, &exceptions.GatewayError{
+					return nil, &apperror.GatewayError{
 						Message:    err.Error(),
 						Code:       "DeadlineExceeded",
 						HTTPStatus: http.StatusGatewayTimeout,
@@ -189,7 +189,7 @@ func (c *APIClient) DoRun(reqDTO schemas.Request) (*http.Response, error) {
 				)
 				continue
 			}
-			return nil, &exceptions.GatewayError{
+			return nil, &apperror.GatewayError{
 				Message:    err.Error(),
 				Code:       "do_request_failed",
 				HTTPStatus: http.StatusInternalServerError,
@@ -209,7 +209,7 @@ func (c *APIClient) DoRun(reqDTO schemas.Request) (*http.Response, error) {
 			}
 
 			slog.Error("handleUpstreamError 穿透错误,未命中err and isRetry")
-			return nil, &exceptions.GatewayError{
+			return nil, &apperror.GatewayError{
 				Message:    "handleUpstreamError: unreachable state (retry=false, err=nil)",
 				Code:       "gateway_internal_invariant",
 				HTTPStatus: http.StatusBadGateway,
@@ -220,7 +220,7 @@ func (c *APIClient) DoRun(reqDTO schemas.Request) (*http.Response, error) {
 
 	}
 
-	return nil, &exceptions.GatewayError{
+	return nil, &apperror.GatewayError{
 		Message:    fmt.Sprintf("重试已达最大次数,放弃本次执行, provider: %s", reqDTO.Provider),
 		Code:       "run_maxRetry_failed",
 		HTTPStatus: http.StatusBadGateway,

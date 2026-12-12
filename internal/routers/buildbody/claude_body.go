@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"go-ai-gateway/internal/appcontext"
+	"go-ai-gateway/internal/debugUtils"
 	"go-ai-gateway/internal/frontend"
 	"go-ai-gateway/internal/infra"
 	"go-ai-gateway/internal/provider"
@@ -31,6 +32,7 @@ func BuildClaudeBody(
 	//===============================
 	//debugUtils.PrintReaderJson(body)
 	//reader, fn := debugUtils.PrintTeeReaderJson(body)
+	//readerCloser := io.NopCloser(reader)
 	//===============================
 
 	newDto, err := claudeconv.NewClaudeRequestDto(
@@ -40,7 +42,7 @@ func BuildClaudeBody(
 	}
 	//fn()
 	//===============================
-	//debugUtils.PrintObjectJson(newDto)
+	debugUtils.PrintObjectJson(newDto)
 	//===============================
 
 	if newDto.Model == "" {

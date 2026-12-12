@@ -4,7 +4,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"go-ai-gateway/internal/appcontext"
-	"go-ai-gateway/internal/exceptions"
+	"go-ai-gateway/internal/apperror"
 	"go-ai-gateway/internal/provider"
 	"go-ai-gateway/internal/schemas"
 	"log/slog"
@@ -24,12 +24,12 @@ func modelsHandler(appCtx *appcontext.AppCtx, name provider.Name, path string) h
 		config := appCtx.Settings.GetProviderConfig(name)
 		modelsData, err := appCtx.HandlerModels.GetModels(schema, config.Models)
 		if err != nil {
-			if gatewayErr, ok := errors.AsType[*exceptions.GatewayError](err); ok {
+			if gatewayErr, ok := errors.AsType[*apperror.GatewayError](err); ok {
 				gatewayErr.WriteError(w)
 				return
 			}
 
-			(&exceptions.GatewayError{
+			(&apperror.GatewayError{
 				Message:    err.Error(),
 				Code:       "Gateway_config_error",
 				HTTPStatus: http.StatusBadGateway,

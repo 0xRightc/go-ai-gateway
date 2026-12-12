@@ -55,6 +55,11 @@ func formatToolSchemas[T ~map[string]jsontext.Value](name provider.Name, tools [
 		case provider.Claude:
 			delete(tool, "parameters")
 			delete(tool, "type")
+
+			if tool["strict"].Kind() == 'n' {
+				delete(tool, "strict")
+			}
+
 			tool["input_schema"] = params
 
 		case provider.Gemini:

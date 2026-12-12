@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"go-ai-gateway/internal/exceptions"
+	"go-ai-gateway/internal/apperror"
 	"go-ai-gateway/internal/provider"
 	"io"
 	"math"
@@ -149,7 +149,7 @@ func (c *APIClient) handleUpstreamError(
 		message = "unknown error"
 	}
 
-	return false, &exceptions.GatewayError{
+	return false, &apperror.GatewayError{
 		Message:    fmt.Sprintf("UpstreamError, provider: %s, baseErrMsg: %s", name, message),
 		Code:       code,
 		HTTPStatus: statusCode,

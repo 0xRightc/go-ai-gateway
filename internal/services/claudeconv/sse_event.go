@@ -4,6 +4,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"go-ai-gateway/internal/schemas"
 	"go-ai-gateway/internal/services/sse"
 	"slices"
 	"time"
@@ -66,6 +67,8 @@ type MessageStart struct {
 	Message   struct {
 		Model string `json:"model"`
 		Id    string `json:"id"`
+
+		Usage jsontext.Value `json:"usage"`
 	} `json:"message"`
 }
 type MessageToCreatedEvent struct {
@@ -116,8 +119,17 @@ func (c *ClaudeStreamConverter) messageStart(line []byte) ([]byte, bool, error) 
 
 	c.statefulMeta = statefulData{
 		statefulID: schema.Message.Id,
-		Model:      schema.Message.Model,
+		model:      schema.Message.Model,
 		createdAt:  createdAt,
+	}
+
+	if err := json.Unmarshal(
+		schema.Message.Usage,
+		&c.statefulMeta.usage,
+	); err != nil {
+		return nil, false, fmt.Errorf(
+			"unmarshal messageStart usage claude: %w", err,
+		)
 	}
 
 	return schema.ClaudeTo()
@@ -221,8 +233,8 @@ type TextAddedItem struct {
 	Type    string `json:"type"`
 	Status  string `json:"status"`
 	Content []any  `json:"content"`
-	Phase   string `json:"phase"`
-	Role    string `json:"role"`
+	//Phase   string `json:"phase"`
+	Role string `json:"role"`
 }
 type ToOpenaiTextAdded struct {
 	Type        string        `json:"type"`
@@ -253,8 +265,8 @@ func (c ContentBlockTextStart) ClaudeTo() ([]byte, bool, error) {
 			ID:      c.ItemId,
 			Status:  "in_progress",
 			Content: []any{},
-			Phase:   "final_answer",
-			Role:    "assistant",
+			//Phase:   "final_answer",
+			Role: "assistant",
 		},
 	}
 	textAddedEvent, err := sse.EncodeEvent(textAddedScheme.Type, textAddedScheme)
@@ -797,7 +809,7 @@ type MessageDelta struct {
 	Delta struct {
 		StopReason StopReasonToStatus `json:"stop_reason"`
 	} `json:"delta"`
-	Usage ClaudeUsage `json:"usage"`
+	Usage jsontext.Value `json:"usage"`
 }
 
 // ToOpenaiCompleted.ClaudeUsage 流式与非流式响应共用 ClaudeUsage，
@@ -810,7 +822,45 @@ type ToOpenaiCompleted struct {
 	CreatedAt         int64          `json:"created_at"`
 	Status            string         `json:"status"`
 	IncompleteDetails jsontext.Value `json:"incomplete_details"`
-	Usage             ClaudeUsage    `json:"usage"`
+
+	// TODO: Responses 最终 Output 快照的完整性及 SDK 兼容性处理。
+	//
+	// 当前不聚合完整 Output，利用 JSON v2 默认行为将 nil slice
+	// 序列化为 []，避免客户端因字段缺失而发生异常。
+	//
+	// LibreChat 实测（2026-12-13）：
+	//   - output: []      正常，文本及工具调用均可完整消费。
+	//   - output 缺失     报错：Cannot read properties of undefined (reading 'map')。
+	//   - output: null    尚未测试。
+	//
+	// 新版 OpenAI SDK 可能存在以下处理策略（待版本确认及回归验证）：
+	//   - 缺失或 null：根据此前的流式事件重建 Output。
+	//   - 非 null 数组（包括 []）：作为最终 Output 快照处理。
+	//
+	// SDK 的最终快照处理与客户端 UI 渲染属于不同层级，
+	// 需警惕最终快照覆盖已聚合内容，导致文本或工具调用丢失。
+	//
+	// 若未来出现兼容性问题，可考虑以下两种方案：
+	//   1. 省略 Output 或传递 null，交由支持该机制的 SDK 重建。
+	//   2. Gateway 收集 response.output_item.done 中的完整 Item，
+	//      按 output_index 排列并构建最终 Output 快照。
+	//
+	// 当前保持空数组策略，不提前引入额外的状态聚合成本。
+	//
+	// 历史兼容性问题：
+	// 此前 OpenWebUI 曾出现流式文本正常显示，但在接收后续 Done
+	// 事件后，已显示内容被空文本覆盖的“幽灵 UI”现象。
+	//
+	// 该问题发生于 OpenWebUI 自身实现的协议消费及状态更新逻辑，
+	// 而非 OpenAI SDK 的 Output 重建机制。
+	//
+	// 两者本质上属于同一类问题：增量数据与最终快照不一致，
+	// 消费端可能将最终快照视为权威数据，覆盖此前已聚合的内容。
+	//
+	// 因此需同时关注 SDK 的响应重建机制与客户端自身的状态更新策略，
+	// 不应将某个客户端的兼容行为视为协议层面的通用保证。
+	Output []schemas.OpenaiOutputItem `json:"output"`
+	Usage  ClaudeUsage                `json:"usage"`
 }
 
 func (c *ClaudeStreamConverter) buildCompletedEvent(line []byte) ([]byte, bool, error) {
@@ -824,16 +874,25 @@ func (c *ClaudeStreamConverter) buildCompletedEvent(line []byte) ([]byte, bool, 
 		return nil, false, fmt.Errorf("claude_stream: stop reason conversion failed: %w", err)
 	}
 
-	completedType := "response" + status
+	completedType := "response." + status
+
+	if err := json.Unmarshal(
+		schema.Usage,
+		&c.statefulMeta.usage,
+	); err != nil {
+		return nil, false, fmt.Errorf(
+			"claude_stream: usage conversion failed: %w", err,
+		)
+	}
 
 	response := ToOpenaiCompleted{
 		ID:                c.statefulMeta.statefulID,
-		Model:             c.statefulMeta.Model,
+		Model:             c.statefulMeta.model,
 		Object:            "response",
 		CreatedAt:         c.statefulMeta.createdAt,
 		Status:            status,
 		IncompleteDetails: incomplete,
-		Usage:             schema.Usage,
+		Usage:             c.statefulMeta.usage,
 	}
 
 	completed := struct {

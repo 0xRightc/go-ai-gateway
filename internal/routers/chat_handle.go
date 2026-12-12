@@ -2,7 +2,7 @@ package routers
 
 import (
 	"go-ai-gateway/internal/appcontext"
-	"go-ai-gateway/internal/exceptions"
+	"go-ai-gateway/internal/apperror"
 	"go-ai-gateway/internal/frontend"
 	"go-ai-gateway/internal/routers/buildbody"
 	"go-ai-gateway/internal/services/chatflow"
@@ -19,7 +19,7 @@ func ChatHandler(appCtx *appcontext.AppCtx, buildBodyHandler buildbody.BodyBuild
 
 		webuiCtx, ok := r.Context().Value(headerMetaKey).(frontend.HeadersMeta)
 		if !ok {
-			(&exceptions.GatewayError{
+			(&apperror.GatewayError{
 				Message:    "Request metadata is missing or has an invalid type",
 				Code:       "gateway_internal_invariant",
 				HTTPStatus: http.StatusInternalServerError,
@@ -29,7 +29,7 @@ func ChatHandler(appCtx *appcontext.AppCtx, buildBodyHandler buildbody.BodyBuild
 
 		dto, err := buildBodyHandler(appCtx, r.Body, webuiCtx, r.Context())
 		if err != nil {
-			(&exceptions.GatewayError{
+			(&apperror.GatewayError{
 				Message:    err.Error(),
 				Code:       "gateway_buildbody_error",
 				HTTPStatus: http.StatusBadRequest,
@@ -43,7 +43,7 @@ func ChatHandler(appCtx *appcontext.AppCtx, buildBodyHandler buildbody.BodyBuild
 				"error", err,
 				"provider", dto.Provider,
 			)
-			(&exceptions.GatewayError{
+			(&apperror.GatewayError{
 				Message:    err.Error(),
 				Code:       "gateway_chatFlow_error",
 				HTTPStatus: http.StatusBadRequest,
@@ -57,7 +57,7 @@ func ChatHandler(appCtx *appcontext.AppCtx, buildBodyHandler buildbody.BodyBuild
 				"error", err,
 				"provider", dto.Provider)
 
-			(&exceptions.GatewayError{
+			(&apperror.GatewayError{
 				Message:    err.Error(),
 				Code:       "gateway_chatFlow_error",
 				HTTPStatus: http.StatusBadRequest,

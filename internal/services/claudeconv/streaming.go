@@ -32,7 +32,8 @@ type BlockMetadata struct {
 type statefulData struct {
 	statefulID string
 	createdAt  int64
-	Model      string
+	model      string
+	usage      ClaudeUsage
 }
 
 type ClaudeStreamConverter struct {
@@ -227,6 +228,13 @@ func (c *ClaudeStreamConverter) transform(line []byte) ([]byte, bool, error) {
 		return c.buildCompletedEvent(line)
 
 	case "message_stop":
+		if len(c.BlockState) != 0 {
+			return nil, false, fmt.Errorf(
+				"claude_stream: message_stop received with %d unfinished blocks",
+				len(c.BlockState),
+			)
+		}
+
 		if len(c.CompletedEvent) == 0 {
 			return nil, false, fmt.Errorf("claude_stream: message_stop received without a terminal response event")
 		}

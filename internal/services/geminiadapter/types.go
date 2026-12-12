@@ -1,4 +1,4 @@
-package geminiAdapter
+package geminiadapter
 
 import (
 	"encoding/json/jsontext"

@@ -1,4 +1,4 @@
-package geminiAdapter
+package geminiadapter
 
 import (
 	"cmp"
@@ -186,6 +186,8 @@ func (g *GeminiAdapter) NormalizeResponse(line []byte) error {
 }
 
 func (g *GeminiAdapter) InterceptEvent(line []byte) (bool, error) {
+	// 最终响应处置决策完成后，停止处理后续 SSE 事件。
+	// Completed 事件由 ChatFlow 在持久化及工具编排完成后统一发放。
 	if g.HoldData.Mode != schemas.HoldPending {
 		return true, nil
 	}

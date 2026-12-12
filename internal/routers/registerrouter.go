@@ -4,8 +4,8 @@ import (
 	"context"
 	"crypto/subtle"
 	"go-ai-gateway/internal/appcontext"
+	"go-ai-gateway/internal/apperror"
 	"go-ai-gateway/internal/configstore"
-	"go-ai-gateway/internal/exceptions"
 	"go-ai-gateway/internal/frontend"
 	"go-ai-gateway/internal/mcp"
 	"go-ai-gateway/internal/provider"
@@ -30,7 +30,7 @@ func verifyGatewayKey(next http.Handler, key string) http.Handler {
 			token == "" ||
 			subtle.ConstantTimeCompare([]byte(token), []byte(key)) != 1 {
 
-			detail := &exceptions.GatewayError{
+			detail := &apperror.GatewayError{
 				Message:    "Gateway token invalid",
 				Code:       "gateway_reject",
 				HTTPStatus: http.StatusUnauthorized,
@@ -52,7 +52,7 @@ func verifyHeaders(frontEndName configstore.FrontEndName, next http.Handler) htt
 		ctx := context.WithValue(r.Context(), headerMetaKey, headerMeta)
 
 		if err := headerMeta.Validate(); err != nil {
-			(&exceptions.GatewayError{
+			(&apperror.GatewayError{
 				Message:    err.Error(),
 				HTTPStatus: http.StatusUnauthorized,
 			}).WriteError(w)
