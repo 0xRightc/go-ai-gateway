@@ -5,7 +5,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"go-ai-gateway/internal/services/geminiconv"
-	"go-ai-gateway/internal/servicesCache"
+	"go-ai-gateway/internal/servicescache"
 )
 
 func ResolveGeminiMixedTools(
@@ -18,7 +18,7 @@ func ResolveGeminiMixedTools(
 	//
 	// 后续接入能够完整回传上下文的前端时，重建无状态接入。
 
-	beforeCache := servicesCache.GetToolCache(parentID)
+	beforeCache := servicescache.GetToolCache(parentID)
 
 	if beforeCache == nil || len(beforeCache.Local) == 0 {
 		return input, nil

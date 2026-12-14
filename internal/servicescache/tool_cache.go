@@ -1,4 +1,4 @@
-package servicesCache
+package servicescache
 
 import (
 	"context"

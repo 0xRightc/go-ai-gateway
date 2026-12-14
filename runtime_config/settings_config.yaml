@@ -28,7 +28,9 @@ provider:
     base_url: "https://api.openai.com"
 
     EnableInternalTools: false
-    EnableNativeWebSearch: false
+
+    NativeTools: []
+#      - web_search
 
     state_ttl_days: 28
     state_retention_days: 45
@@ -51,7 +53,9 @@ provider:
 
   gemini:
     base_url: "https://generativelanguage.googleapis.com"
-    EnableNativeWebSearch: true
+
+    NativeTools:
+      - google_search
 
     state_ttl_days: 53
     state_retention_days: 70
@@ -74,7 +78,7 @@ provider:
 
   claude:
     base_url: "https://api.anthropic.com"
-    EnableNativeWebSearch: false
+
     cache_control: 5m
 
     max_output_tokens: 80000
@@ -97,14 +101,22 @@ provider:
 
   xai:
     base_url: "https://api.x.ai"
-    EnableNativeWebSearch: false
+    state_ttl_days: 28
+    state_retention_days: 45
+
+    NativeTools: []
+#      - web_search
+#      - x_search
 
     models:
-      - "^grok-(?:4\\.[6-9]|[5-9]\\.[0-9]+)$"
+      - "^grok-(?:4\\.[7-9]|[5-9]\\.[0-9]+)$"
 
   deepseek:
     base_url: "https://api.deepseek.com"
-    EnableNativeWebSearch: false
+    NativeTools:
+      - deepseek_web_search
+      - deepseek_read_url
+      - web_search
 
     models:
       - "^deepseek-flash$"

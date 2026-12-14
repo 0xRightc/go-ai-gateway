@@ -9,7 +9,7 @@ import (
 
 type EffortGear string
 
-func (e *EffortGear) GetGear(pName Name) (EffortGear, error) {
+func (e *EffortGear) GetGear(pName Name) EffortGear {
 	return getGear(*e, pName, effortMapping)
 }
 
@@ -19,7 +19,7 @@ func (e *EffortGear) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 
 type SummaryGear string
 
-func (s *SummaryGear) GetGear(pName Name) (SummaryGear, error) {
+func (s *SummaryGear) GetGear(pName Name) SummaryGear {
 	return getGear(*s, pName, summaryMapping)
 }
 
@@ -29,7 +29,7 @@ func (s *SummaryGear) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 
 type ReasoningModeGear string
 
-func (r *ReasoningModeGear) GetGear(pName Name) (ReasoningModeGear, error) {
+func (r *ReasoningModeGear) GetGear(pName Name) ReasoningModeGear {
 	return getGear(*r, pName, reasonModeMapping)
 }
 
@@ -39,7 +39,7 @@ func (r *ReasoningModeGear) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 
 type ReasoningContextGear string
 
-func (r *ReasoningContextGear) GetGear(pName Name) (ReasoningContextGear, error) {
+func (r *ReasoningContextGear) GetGear(pName Name) ReasoningContextGear {
 	return getGear(*r, pName, reasonContextMapping)
 }
 
@@ -47,17 +47,8 @@ func (r *ReasoningContextGear) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return unmarshalGear(dec, r, reasonContextMapping)
 }
 
-func getGear[T ~string](gear T, pName Name, mapping map[T]map[Name]T) (T, error) {
-	if gear == "" {
-		return "", nil
-	}
-
-	target, ok := mapping[gear][pName]
-	if !ok {
-		return "", fmt.Errorf("%q is not a valid gear name, provider: %q", gear, pName)
-	}
-
-	return target, nil
+func getGear[T ~string](gear T, pName Name, mapping map[T]map[Name]T) T {
+	return mapping[gear][pName]
 }
 
 func unmarshalGear[T ~string](
@@ -97,12 +88,7 @@ func newGearUnmarshaler[T ~string](pName Name, gearMapping map[T]map[Name]T) *js
 				return err
 			}
 
-			newGear, err := getGear(*target, pName, gearMapping)
-			if err != nil {
-				return err
-			}
-
-			*target = newGear
+			*target = getGear(*target, pName, gearMapping)
 
 			return nil
 		},
@@ -143,21 +129,25 @@ var effortMapping = map[EffortGear]map[Name]EffortGear{
 		Openai: Medium,
 		Gemini: Medium,
 		Claude: Medium,
+		Xai:    High,
 	},
 	High: {
 		Openai: High,
 		Gemini: High,
 		Claude: High,
+		Xai:    High,
 	},
 	Xhigh: {
 		Openai: Xhigh,
 		Gemini: Xhigh,
 		Claude: Xhigh,
+		Xai:    Xhigh,
 	},
 	Max: {
 		Openai: Max,
 		Gemini: Xhigh,
 		Claude: Max,
+		Xai:    Xhigh,
 	},
 }
 

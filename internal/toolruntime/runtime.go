@@ -11,11 +11,13 @@ import (
 	"go-ai-gateway/internal/frontend"
 	"go-ai-gateway/internal/provider"
 	"go-ai-gateway/internal/services/toolcalls"
+	"go-ai-gateway/internal/toolruntime/nativetools"
 	"iter"
 	"log/slog"
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -37,6 +39,8 @@ type ToolsCore struct {
 
 	providerConfig map[provider.Name]configstore.ProviderConfig
 	searchConfig   configstore.WebSearchConfig
+
+	providerNativeTools map[provider.Name][]map[string]jsontext.Value
 }
 
 func (t *ToolsCore) buildInitDeps(db *database.DBStore, client *apiclient.APIClient) (ToolDeps, error) {
@@ -73,11 +77,16 @@ func NewToolsCore(
 ) (*ToolsCore, error) {
 
 	t := &ToolsCore{
-		toolRegistry:   make(map[string]LocalTool),
-		mcpToolSchemas: make([]map[string]jsontext.Value, 0),
+		toolRegistry:        make(map[string]LocalTool),
+		mcpToolSchemas:      make([]map[string]jsontext.Value, 0),
+		providerNativeTools: make(map[provider.Name][]map[string]jsontext.Value),
 
 		providerConfig: globalConfig.ProviderMap,
 		searchConfig:   globalConfig.WebSearch,
+	}
+
+	if err := t.buildNativeTool(); err != nil {
+		return nil, err
 	}
 
 	deps, err := t.buildInitDeps(db, client)
@@ -93,8 +102,8 @@ func NewToolsCore(
 	return t, nil
 }
 
-var ProviderNativeTools = map[provider.Name][]map[string]jsontext.Value{
-	// Claude 原生 Server Tools 暂不开放。
+func (t *ToolsCore) buildNativeTool() error {
+	// Claude 原生 Server Tools 不开放。
 	// 当前 Gateway 以 OpenAI Responses 为统一协议，不维护 Claude 原生
 	// Content Blocks 的完整历史状态。
 	//
@@ -104,22 +113,51 @@ var ProviderNativeTools = map[provider.Name][]map[string]jsontext.Value{
 	//
 	// 在当前架构约束下，不保证 Claude 原生 Server Tools 的无损往返，
 	// 因此不予注册。普通 Function Tools 不受此限制。
+	var embedTools map[provider.Name][]map[string]jsontext.Value
+	if err := json.Unmarshal(nativetools.NativeEmbedTools, &embedTools); err != nil {
+		return fmt.Errorf("native tool unmarshal failed %w", err)
+	}
 
-	provider.Openai: {
-		{"type": jsontext.Value(`"web_search"`)},
-	},
-	provider.Gemini: {
-		{"type": jsontext.Value(`"google_search"`), "search_types": jsontext.Value(`["web_search"]`)},
-	},
-	//provider.Claude: {
-	//	{"type": jsontext.Value(`"web_search_20260318"`), "name": jsontext.Value(`"web_search"`)},
-	//},
+	for pName, cfg := range t.providerConfig {
+		if len(cfg.NativeToolList) == 0 {
+			continue
+		}
+
+		nativeTools := embedTools[pName]
+		if len(nativeTools) == 0 {
+			continue
+		}
+
+		var parseErr error
+
+		enabled := slices.DeleteFunc(nativeTools, func(item map[string]jsontext.Value) bool {
+			itemType, err := jsontext.AppendUnquote(nil, item["type"])
+			if err != nil {
+				slog.Error("failed to parse native tool type", "type", itemType, "err", err)
+				parseErr = fmt.Errorf("failed to parse native tool type: %w", err)
+				return true
+			}
+			return !slices.ContainsFunc(cfg.NativeToolList, func(toolName string) bool {
+				toolName = strings.TrimSpace(strings.ToLower(toolName))
+				return toolName == string(itemType)
+			})
+		})
+
+		if parseErr != nil {
+			return fmt.Errorf("parse native tool type failed: %w", parseErr)
+		}
+
+		t.providerNativeTools[pName] = enabled
+	}
+
+	return nil
+
 }
 
 func (t *ToolsCore) GetNativeTools(name provider.Name) []map[string]jsontext.Value {
 	var nativeTools []map[string]jsontext.Value
 
-	natives := ProviderNativeTools[name]
+	natives := t.providerNativeTools[name]
 	for _, native := range natives {
 		nativeTools = append(nativeTools, maps.Clone(native))
 	}

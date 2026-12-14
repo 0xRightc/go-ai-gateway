@@ -1,4 +1,4 @@
-package debugUtils
+package debugutils
 
 import (
 	"bytes"

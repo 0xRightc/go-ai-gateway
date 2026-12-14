@@ -10,7 +10,7 @@ import (
 	"go-ai-gateway/internal/schemas"
 	"go-ai-gateway/internal/services/sse"
 	"go-ai-gateway/internal/services/toolcalls"
-	"go-ai-gateway/internal/servicesCache"
+	"go-ai-gateway/internal/servicescache"
 	"slices"
 )
 
@@ -100,7 +100,7 @@ func (g *GeminiAdapter) GetNextFuncReq() (schemas.Request, error) {
 	g.Local = resultSort
 
 	if g.HoldData.Mode == schemas.HoldCache {
-		servicesCache.SetToolCache(g.ToolCallState)
+		servicescache.SetToolCache(g.ToolCallState)
 		return schemas.Request{}, nil
 	}
 

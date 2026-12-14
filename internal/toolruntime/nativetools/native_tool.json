@@ -1,0 +1,34 @@
+{
+  "openai": [
+    {
+      "type": "web_search"
+    }
+  ],
+  "gemini": [
+    {
+      "type": "google_search",
+      "search_types": [
+        "web_search"
+      ]
+    }
+  ],
+  "xai": [
+    {
+      "type": "web_search"
+    },
+    {
+      "type": "x_search"
+    }
+  ],
+  "deepseek": [
+    {
+      "type": "deepseek_web_search"
+    },
+    {
+      "type": "deepseek_read_url"
+    },
+    {
+      "type": "web_search"
+    }
+  ]
+}

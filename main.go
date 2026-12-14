@@ -5,7 +5,7 @@ import (
 	"errors"
 	"go-ai-gateway/internal/appcontext"
 	"go-ai-gateway/internal/routers"
-	"go-ai-gateway/internal/servicesCache"
+	"go-ai-gateway/internal/servicescache"
 	"log/slog"
 	"net/http"
 	"os"
@@ -54,7 +54,7 @@ func main() {
 	}()
 
 	wg.Go(func() {
-		servicesCache.StartClearUpToolCache(sigCtx)
+		servicescache.StartClearUpToolCache(sigCtx)
 	})
 
 	dbClearHandler := appCtx.GormDB.DBClearUp(sigCtx, appCtx.Settings.GlobalConfig.ProviderMap)

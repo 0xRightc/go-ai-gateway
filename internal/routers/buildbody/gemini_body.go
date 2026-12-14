@@ -126,8 +126,8 @@ func BuildGeminiBody(
 	newDto := geminiconv.NewGeminiResponse()
 
 	//===============================
-	//debugUtils.PrintReaderJson(body)
-	//reader, fn := debugUtils.PrintTeeReaderJson(body)
+	//debugutils.PrintReaderJson(body)
+	//reader, fn := debugutils.PrintTeeReaderJson(body)
 	//===============================
 
 	if err := json.UnmarshalRead(body, &newDto); err != nil {
@@ -137,7 +137,7 @@ func BuildGeminiBody(
 
 	//fn()
 	//===============================
-	//debugUtils.PrintObjectJson(newDto)
+	//debugutils.PrintObjectJson(newDto)
 	//return schemas.Request{}, nil
 	//===============================
 
@@ -162,7 +162,6 @@ func BuildGeminiBody(
 
 	requestDto := schemas.Request{
 		Method:       http.MethodPost,
-		Stream:       newDto.Stream,
 		Path:         "v1beta/interactions",
 		Provider:     provider.Gemini,
 		ReqCtx:       ctx,
@@ -172,6 +171,7 @@ func BuildGeminiBody(
 	if webuiCtx.IsTask {
 		newDto.Stream = false
 		newDto.InteractionID = nil
+		requestDto.IsTask = true
 
 	} else {
 		// Remote TOOL非空下,强制走流式,该规则非provider/gateway规则,为前端openWebui的自身限制

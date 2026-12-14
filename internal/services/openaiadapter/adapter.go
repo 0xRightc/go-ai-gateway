@@ -10,7 +10,7 @@ import (
 	"go-ai-gateway/internal/schemas"
 	"go-ai-gateway/internal/services/sse"
 	"go-ai-gateway/internal/services/toolcalls"
-	"go-ai-gateway/internal/servicesCache"
+	"go-ai-gateway/internal/servicescache"
 	"slices"
 )
 
@@ -57,7 +57,7 @@ func (adapter *OpenAIAdapter) GetNextFuncReq() (schemas.Request, error) {
 
 	if adapter.HoldData.Mode == schemas.HoldCache {
 		adapter.Local = resultSort
-		servicesCache.SetToolCache(adapter.ToolCallState)
+		servicescache.SetToolCache(adapter.ToolCallState)
 		return schemas.Request{}, nil
 	}
 

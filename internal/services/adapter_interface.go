@@ -6,6 +6,7 @@ import (
 	"go-ai-gateway/internal/provider"
 	"go-ai-gateway/internal/schemas"
 	"go-ai-gateway/internal/services/claudeadapter"
+	"go-ai-gateway/internal/services/compatadapter"
 	"go-ai-gateway/internal/services/geminiadapter"
 	"go-ai-gateway/internal/services/openaiadapter"
 )
@@ -28,7 +29,9 @@ func WrapFactory[T Adapter](factory func(schemas.Request, *appcontext.AppCtx) (T
 }
 
 var AdapterMapping = map[provider.Name]AdapterFactory{
-	provider.Openai: WrapFactory(openaiadapter.NewAdapter),
-	provider.Gemini: WrapFactory(geminiadapter.NewAdapter),
-	provider.Claude: WrapFactory(claudeadapter.NewAdapter),
+	provider.Openai:   WrapFactory(openaiadapter.NewAdapter),
+	provider.Gemini:   WrapFactory(geminiadapter.NewAdapter),
+	provider.Claude:   WrapFactory(claudeadapter.NewAdapter),
+	provider.Xai:      WrapFactory(compatadapter.NewAdapter),
+	provider.Deepseek: WrapFactory(compatadapter.NewAdapter),
 }

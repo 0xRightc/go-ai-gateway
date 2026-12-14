@@ -168,22 +168,41 @@ web_search: {}
 #
 #   Mutual exclusion:
 #     Must be false when `server.EnableMCP` is true.
+#     Must be false when `NativeTools` is non-empty.
 #
 #   Disabling this option does not prevent externally managed function
 #   calls or provider-native tools.
 #
-# EnableNativeWebSearch: (Optional)
-#   Enable the upstream provider's native web search capability.
+# NativeTools: (Optional; list of strings)
+#   Specify which upstream provider-native tools the Gateway should inject.
+#   These tools are executed and managed by the upstream provider rather
+#   than the Gateway.
 #
-#   Executed and managed by the upstream provider rather than the
-#   Gateway. Availability depends on the selected provider and model.
-#   Independent of `server.EnableMCP`, `EnableInternalTools`, and
-#   `web_search`.
+#   Tool names must match the provider's native `type` identifiers.
+#   The Gateway does not translate or normalize tool names across providers.
+#   Only tools registered in the Gateway's built-in native tool catalog
+#   can be enabled. Unrecognized tool names are ignored.
+#
+#   Supported tool identifiers:
+#     openai:
+#        - web_search
+#     gemini:
+#        - google_search
+#     xai:
+#       - web_search
+#       - x_search
+#
+#   Availability depends on the selected provider and model.
+#   An omitted or empty list disables native tool injection.
+#
+#   Mutual exclusion:
+#     Must be empty when `EnableInternalTools` is true.
+#
+#   Independent of `server.EnableMCP` and `web_search`.
 #
 #   Note: Claude native server-side tools are intentionally unsupported
 #   under the current Gateway architecture due to incompatible native
 #   execution state and protocol round-trip requirements.
-#   Enabling this option for Claude has no effect.
 #   Standard function tools and MCP tools are unaffected.
 #
 # state_ttl_days: (Optional)
@@ -201,6 +220,26 @@ web_search: {}
 #
 #   Must be greater than or equal to `state_ttl_days`. Controls local
 #   retention only and does not affect upstream state validity.
+#
+# Stateful Warning:
+# Xai:
+#   This Gateway supports stateful requests using previous_response_id.
+#   However, if Zero Data Retention (ZDR) is enabled for your team,
+#   xAI does not support previous_response_id for HTTP requests.
+#   In this case, you must send the entire conversation history.
+#
+# Native Tools Warning:
+# DeepSeek:
+#   - deepseek-v4-pro supports web_search.
+#   - deepseek-flash supports deepseek_web_search and deepseek_read_url.
+#
+#   These tool sets are mutually exclusive. Unsupported tool combinations
+#   may cause upstream request errors.
+#
+#   All three tool identifiers may be configured in NativeTools.
+#   The Gateway automatically removes incompatible native tools from
+#   each request based on the selected model before forwarding it
+#   upstream.
 #
 # max_output_tokens: (Required for claude; optional for others)
 #   Maximum output token budget per upstream request, including
@@ -249,7 +288,7 @@ provider: {}
   #   base_url: "https://api.openai.com"
   #
   #   EnableInternalTools: false
-  #   EnableNativeWebSearch: false
+  #   NativeTools: []
   #
   #   state_ttl_days: 28
   #   state_retention_days: 45
@@ -272,7 +311,7 @@ provider: {}
   #   base_url: "https://generativelanguage.googleapis.com"
   #
   #   EnableInternalTools: false
-  #   EnableNativeWebSearch: true
+  #   NativeTools: []
   #
   #   state_ttl_days: 53
   #   state_retention_days: 70
@@ -317,9 +356,14 @@ provider: {}
   #
   # xai:
   #   base_url: "https://api.x.ai"
+  #   state_ttl_days: 28
+  #   state_retention_days: 45
+  #   NativeTools:
+  #     - web_search
+  #     - x_search
   #
   #   models:
-  #     - '^grok-(?:4\.[6-9]|[5-9]\.[0-9]+)$'
+  #     - '^grok-(?:4\.[7-9]|[5-9]\.[0-9]+)$'
 
   # ----------------------------------------------------------
   # DeepSeek
@@ -327,10 +371,14 @@ provider: {}
   #
   # deepseek:
   #   base_url: "https://api.deepseek.com"
+  #   NativeTools:
+  #     - deepseek_web_search
+  #     - deepseek_read_url
+  #     - web_search
   #
   #   models:
   #     - '^deepseek-flash$'
-#     - '^deepseek-v[4-9](\.[0-9]+)?-pro$'
+  #     - '^deepseek-v[4-9](\.[0-9]+)?-pro$'
 
 
 # ============================================================

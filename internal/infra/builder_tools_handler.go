@@ -97,11 +97,9 @@ func BuilderToolsHandler[T ~map[string]jsontext.Value](
 	toolCore *toolruntime.ToolsCore) ([]T, error) {
 
 	denyList := settings.GetDenyTools()
-	providerConfig := settings.GlobalConfig.ProviderMap[name]
-
 	currentTools = cleanDenyTool(currentTools, denyList)
 
-	if providerConfig.EnableInternalTools {
+	if name == provider.Openai || name == provider.Gemini {
 		internalTools := toolCore.GetLocalTool(name)
 		for _, tool := range internalTools {
 			currentTools = append(currentTools, tool)
@@ -113,11 +111,8 @@ func BuilderToolsHandler[T ~map[string]jsontext.Value](
 		return nil, err
 	}
 
-	if providerConfig.EnableNativeWebSearch {
-		nativeTools := toolCore.GetNativeTools(name)
-		for _, tool := range nativeTools {
-			newCurrentTools = append(newCurrentTools, tool)
-		}
+	for _, tool := range toolCore.GetNativeTools(name) {
+		newCurrentTools = append(newCurrentTools, tool)
 	}
 
 	return newCurrentTools, nil

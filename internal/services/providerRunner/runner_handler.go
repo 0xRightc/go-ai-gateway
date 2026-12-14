@@ -34,6 +34,9 @@ var TransformMapping = map[provider.Name]ResponseTransform{
 		claudeconv.NonStreamConverter,
 		claudeconv.NewStreamConverter,
 	),
+
+	provider.Xai:      PassthroughTransform,
+	provider.Deepseek: PassthroughTransform,
 }
 
 func PassthroughTransform(body io.ReadCloser, _ bool) (io.ReadCloser, error) {

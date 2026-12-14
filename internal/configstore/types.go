@@ -96,9 +96,10 @@ func (c *CacheControl) UnmarshalYAML(node *yaml.Node) error {
 }
 
 type ProviderConfig struct {
-	BaseURL               string `yaml:"base_url"`
-	EnableInternalTools   bool   `yaml:"EnableInternalTools"`
-	EnableNativeWebSearch bool   `yaml:"EnableNativeWebSearch"`
+	BaseURL             string `yaml:"base_url"`
+	EnableInternalTools bool   `yaml:"EnableInternalTools"`
+
+	NativeToolList []string `yaml:"NativeTools"`
 
 	Models    ModelPattern `yaml:"models"`
 	ErrorCode []string     `yaml:"error_code"`
@@ -122,7 +123,8 @@ func (p *ProviderConfig) UnmarshalYAML(node *yaml.Node) error {
 		return fmt.Errorf("base URL must not be empty")
 	}
 
-	if p.EnableNativeWebSearch && p.EnableInternalTools {
+	if len(p.NativeToolList) != 0 && p.EnableInternalTools {
+		return fmt.Errorf("internal tools and native tools are mutually exclusive")
 	}
 
 	return nil

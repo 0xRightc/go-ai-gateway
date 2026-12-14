@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"go-ai-gateway/internal/appcontext"
-	"go-ai-gateway/internal/debugUtils"
 	"go-ai-gateway/internal/frontend"
 	"go-ai-gateway/internal/infra"
 	"go-ai-gateway/internal/provider"
@@ -30,8 +29,8 @@ func BuildClaudeBody(
 	ctx context.Context) (schemas.Request, error) {
 
 	//===============================
-	//debugUtils.PrintReaderJson(body)
-	//reader, fn := debugUtils.PrintTeeReaderJson(body)
+	//debugutils.PrintReaderJson(body)
+	//reader, fn := debugutils.PrintTeeReaderJson(body)
 	//readerCloser := io.NopCloser(reader)
 	//===============================
 
@@ -42,7 +41,7 @@ func BuildClaudeBody(
 	}
 	//fn()
 	//===============================
-	debugUtils.PrintObjectJson(newDto)
+	//debugutils.PrintObjectJson(newDto)
 	//===============================
 
 	if newDto.Model == "" {
@@ -71,6 +70,7 @@ func BuildClaudeBody(
 
 	if webuiCtx.IsTask {
 		newDto.Stream = false
+		requestDto.IsTask = true
 		newDto.CacheControl = claudeconv.CacheConfig{}
 		newDto.OutputConfig = claudeconv.ClaudeOutputConfig{}
 		newDto.ThinkingConfig = claudeconv.ThinkingConfig{}

@@ -2,7 +2,7 @@ package buildbody
 
 import (
 	"fmt"
-	"go-ai-gateway/internal/servicesCache"
+	"go-ai-gateway/internal/servicescache"
 	"slices"
 )
 
@@ -28,7 +28,7 @@ import (
 // 不要直接抄去用,属于坟头蹦迪
 
 /*func ResolveOpenaiMixedTools(input []map[string]any, parentID string, hasRespID bool) ([]map[string]any, error) {
-	beforeCache := servicesCache.GetToolCache(parentID)
+	beforeCache := servicescache.GetToolCache(parentID)
 	if beforeCache == nil || len(beforeCache.Local) == 0 {
 		return input, nil
 	}
@@ -141,7 +141,7 @@ import (
 }*/
 
 func ResolveOpenaiMixedTools(input []map[string]any, parentID string, hasRespID bool) ([]map[string]any, error) {
-	beforeCache := servicesCache.GetToolCache(parentID)
+	beforeCache := servicescache.GetToolCache(parentID)
 	if beforeCache == nil || len(beforeCache.Local) == 0 {
 		return input, nil
 	}
