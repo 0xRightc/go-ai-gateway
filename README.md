@@ -114,7 +114,7 @@ Configuration constraints:
 
 ### Docker Compose
 
-The Compose file uses `ghcr.io/0xrightc/go-ai-gateway:latest`. A push of a `v*` tag builds and publishes multi-architecture images for `linux/amd64` and `linux/arm64`.
+The Compose file uses `ghcr.io/0xrightc/go-ai-gateway:latest`. Versioned tags (`v*`) publish multi-architecture images for `linux/amd64` and `linux/arm64`.
 
 1. Copy `.env.example` to `.env` and set `GATEWAY`:
 
@@ -122,18 +122,18 @@ The Compose file uses `ghcr.io/0xrightc/go-ai-gateway:latest`. A push of a `v*` 
    cp .env.example .env
    ```
 
-2. Start the service:
+2. Generate the runtime configuration file. The command exits after writing the template; this is expected on first run:
+
+   ```bash
+   docker compose run --rm go-ai-gateway
+   ```
+
+3. Edit `runtime_config/settings_config.yaml` and enable the providers you use. Add the corresponding API keys to `.env`.
+
+4. Start the service:
 
    ```bash
    docker compose up -d
-   ```
-
-3. On first startup, if `runtime_config/settings_config.yaml` does not exist, the gateway writes the embedded configuration template and exits. Edit the generated file, enable the providers you use, and add their API keys to `.env`.
-
-4. Restart the service:
-
-   ```bash
-   docker compose restart
    ```
 
 The default listen address is `0.0.0.0:3330`. The configuration reference is in [`internal/configstore/templates/settings.yaml`](internal/configstore/templates/settings.yaml).
@@ -148,7 +148,7 @@ go mod download
 go run .
 ```
 
-The first run creates `runtime_config/settings_config.yaml` if it is missing.
+On first run, the process writes `runtime_config/settings_config.yaml` if it does not exist, then exits. Edit the generated file and run the command again.
 
 ## Client Configuration
 
