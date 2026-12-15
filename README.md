@@ -4,66 +4,76 @@
 ![SQLite](https://img.shields.io/badge/SQLite-WAL-003B57?style=flat-square&logo=sqlite&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)
 
-An HTTP gateway that exposes an OpenAI Responses-style API to clients and adapts requests, responses, and SSE streams to each upstream provider's native API:
+Go AI Gateway accepts requests in the OpenAI Responses API format and forwards them to configured upstream providers. It converts upstream responses and streaming events into Responses API responses for the client.
 
-- **OpenAI**: Responses API (`/v1/responses`)
-- **Google Gemini**: Interactions API (`/v1beta/interactions`)
-- **Anthropic Claude**: Messages API (`/v1/messages`)
-- **xAI & DeepSeek**: Responses-compatible APIs (`/v1/responses`)
+Supported upstream APIs:
 
-This repository succeeds [0xRightc/ai-gateway](https://github.com/0xRightc/ai-gateway) (Python); active development continues here while the Python repository remains as an earlier reference implementation.
+- **OpenAI** — Responses API (`/v1/responses`)
+- **Google Gemini** — Interactions API (`/v1beta/interactions`)
+- **Anthropic Claude** — Messages API (`/v1/messages`)
+- **xAI** — Responses API (`/v1/responses`)
+- **DeepSeek** — Responses-compatible API (`/v1/responses`)
 
-## Architecture
+The Python implementation is available in [0xRightc/ai-gateway](https://github.com/0xRightc/ai-gateway). Development of the Go implementation takes place in this repository.
+
+## Request Flow
 
 ```text
-Client (Responses API)                    MCP Client
-  |                                         |
-  v                                         v
-HTTP Router ----------------------------> MCP Server (POST /mcp/v1)
-  |                                         |
-  v                                         |
-Request Builder                             |
-  |                                         |
-  v                                         v
-ChatFlow ------------------------------> Tool Runtime (Local Tools)
-  |
-  v
-Provider Runner
-  |
-  v
-Provider Adapter / Converter
-  |
-  v
-Upstream Native API
+Responses client                    MCP client
+      |                                  |
+      v                                  v
+HTTP router                         MCP endpoint
+      |                                  |
+      v                                  v
+Request builder                    Tool runtime
+      |
+      v
+ChatFlow <-----------------------> Tool runtime
+      |
+      v
+Provider runner
+      |
+      v
+Provider adapter / converter
+      |
+      v
+Upstream API
 ```
 
-Core components:
-- **HTTP Router (`internal/routers`)**: Standard-library `net/http` mux with constant-time Bearer token authentication (`Authorization: Bearer <GATEWAY>`) and frontend header extraction.
-- **Request Builders (`internal/routers/buildbody`, `internal/routers/compatbody`)**: Unmarshal client Responses payloads, apply model regex allowlists, resolve stateful continuation IDs, filter/inject tools, and serialize upstream bodies with deterministic JSON key ordering (`encoding/json/v2`).
-- **ChatFlow (`internal/services/chatflow`)**: State machine managing streaming/non-streaming execution, SSE event interception, local tool continuation loops, and asynchronous usage/state persistence.
-- **Provider Runners & Converters (`internal/services/providerRunner`, `claudeconv`, `geminiconv`, `*adapter`)**: Stream and non-stream translation between upstream native schemas and OpenAI Responses events, plus upstream HTTP retry with backoff (`internal/apiclient`).
-- **Tool Runtime & MCP Server (`internal/toolruntime`, `internal/mcp`)**: Reflection-based JSON Schema generation, local tool execution (`GetTime`, `GetUsage`, `WebSearch`), provider-native tool catalog injection, and a Streamable HTTP MCP endpoint.
-- **Persistence & Caching (`internal/database`, `internal/models`, `internal/servicescache`)**: SQLite (WAL mode via GORM) for token usage and provider state IDs with scheduled retention cleanup, TTL model-list cache with `singleflight` deduplication, and in-memory temporary tool-call cache.
+## Packages
+
+| Package | Responsibility |
+| :--- | :--- |
+| `internal/routers` | HTTP routes, authentication, and frontend request metadata. |
+| `internal/routers/buildbody` | Parses Responses requests and builds provider-specific request bodies. |
+| `internal/routers/compatbody` | Builds requests for Responses-compatible upstream APIs. |
+| `internal/services/chatflow` | Runs streaming and non-streaming requests, intercepts SSE events, and manages local tool continuation. |
+| `internal/services/providerRunner` | Sends requests through the provider execution path. |
+| `internal/services/*adapter`, `internal/services/*conv` | Provider adapters and protocol converters. |
+| `internal/toolruntime`, `internal/mcp` | Local tool registration, schema generation, execution, and the MCP endpoint. |
+| `internal/database`, `internal/models`, `internal/servicescache` | SQLite persistence, model-list caching, and temporary tool-call state. |
+| `internal/apiclient` | Upstream HTTP requests and retry handling. |
 
 ## Provider Support
 
-| Provider | Upstream API | State Handling | Reasoning / Thinking | Tool Support |
+| Provider | Upstream API | State | Reasoning / Thinking | Tools |
 | :--- | :--- | :--- | :--- | :--- |
-| **OpenAI** | Responses API (`/v1/responses`) | Stateful (`previous_response_id`) or stateless | `effort`, `summary`, `mode`, `context` | Native (`web_search`), Gateway Internal Tools, external / MCP tools |
-| **Gemini** | Interactions API (`/v1beta/interactions`) | Stateful (`previous_interaction_id`) or stateless; tool continuation requires stateful mode | `thinking_level`, `thinking_summaries` | Native (`google_search`), Gateway Internal Tools (stateful only), external / MCP tools |
-| **Claude** | Messages API (`/v1/messages`) | Stateless | Adaptive `thinking` + `output_config.effort`; thinking signature preserved within the same tool-call turn | External / MCP function tools only; Claude native server-side tools and Gateway Internal Tools are not supported |
-| **xAI** | Responses-compatible (`/v1/responses`) | Stateful (`previous_response_id`) or stateless; `previous_response_id` is incompatible with Zero Data Retention (ZDR) | `effort` (mapped gear) | Native (`web_search`, `x_search`), external / MCP tools |
-| **DeepSeek** | Responses-compatible (`/v1/responses`) | Stateless | Passed through via Responses-compatible fields | Native (`deepseek_web_search`, `deepseek_read_url`, `web_search`), external / MCP tools |
+| **OpenAI** | Responses API | Stateful (`previous_response_id`) or stateless | `effort`, `summary`, `mode`, `context` | Native `web_search`; Gateway Internal Tools; client function and MCP tools |
+| **Gemini** | Interactions API | Stateful (`previous_interaction_id`) or stateless; tool continuation requires stateful mode | `thinking_level`, `thinking_summaries` | Native `google_search`; Gateway Internal Tools (stateful only); client function and MCP tools |
+| **Claude** | Messages API | Stateless | Adaptive `thinking`, `output_config.effort`; thinking signatures are retained within the same tool-call turn | Client function and MCP tools; Claude server-side tools and Gateway Internal Tools are not supported |
+| **xAI** | Responses API | Stateful (`previous_response_id`) or stateless; stateful requests are incompatible with Zero Data Retention (ZDR) | `effort` | Native `web_search` and `x_search`; client function and MCP tools |
+| **DeepSeek** | Responses-compatible API | Stateless | Responses-compatible reasoning fields are passed through | Native `web_search`, `deepseek_web_search`, and `deepseek_read_url`; client function and MCP tools |
 
-Constraints and behaviors:
-- Provider-native tool availability depends on the upstream provider and selected model.
-- DeepSeek native tools are filtered per model before forwarding: `deepseek-v4-pro` keeps `web_search` and strips `deepseek_web_search` / `deepseek_read_url`; `deepseek-flash` keeps `deepseek_web_search` / `deepseek_read_url` and strips `web_search`.
-- Non-streaming responses (`stream: false`) do not execute tool calls across adapters.
-- Automatic context compaction (`context_management`) is disabled by default; see `internal/schemas/openaiRespdto.go`.
+Notes:
 
-## API Endpoints
+- Native tool availability depends on the provider and selected model.
+- DeepSeek native tools are filtered by model. `deepseek-v4-pro` uses `web_search`; `deepseek-flash` uses `deepseek_web_search` and `deepseek_read_url`.
+- Gateway-managed tool execution and continuation use the streaming path. Non-streaming requests return a single normalized response.
+- OpenAI context compaction (`context_management`) is not sent by default. See `internal/schemas/openaiRespdto.go`.
 
-All endpoints require `Authorization: Bearer <GATEWAY>`. `POST /*/v1/responses` endpoints also require the configured frontend's user, conversation, and message headers.
+## HTTP Endpoints
+
+All endpoints require `Authorization: Bearer <GATEWAY>`. The Responses endpoints also require the user, conversation, and message headers configured for the selected frontend.
 
 ```text
 # Responses
@@ -80,53 +90,57 @@ GET  /claude/v1/models
 GET  /xai/v1/models
 GET  /deepseek/v1/models
 
-# MCP Server (Streamable HTTP, mounted only when server.EnableMCP is true)
+# MCP (Streamable HTTP; enabled by server.EnableMCP)
 POST /mcp/v1
 ```
 
-The MCP endpoint pins protocol version `2025-11-25` and implements `initialize`, `ping`, `tools/list`, `tools/call`, `notifications/initialized`, and `notifications/cancelled`. Registered built-in tools are `GetTime`, `GetUsage`, and `WebSearch` (enabled when `web_search` is configured).
+The MCP endpoint accepts protocol version `2025-11-25` and implements `initialize`, `ping`, `tools/list`, `tools/call`, `notifications/initialized`, and `notifications/cancelled`. Registered tools include `GetTime`, `GetUsage`, and `WebSearch` when a web search provider is configured.
 
-## Tool Orchestration
+## Tool Execution
 
-1. **Provider Native Tools (`provider.<name>.NativeTools`)**: Injected into the upstream payload from the built-in catalog and executed by the upstream provider.
-2. **Gateway Internal Tools (`provider.<name>.EnableInternalTools`)**: Injected, intercepted from SSE streams, executed locally by the gateway, and submitted in follow-up upstream requests. Supported for **OpenAI** and **Gemini** only.
-3. **Built-in MCP Server (`server.EnableMCP`)**: Exposes built-in tool discovery and execution at `POST /mcp/v1`; multi-turn orchestration is handled by the MCP client.
+The gateway has three tool execution paths:
+
+1. **Provider Native Tools** (`provider.<name>.NativeTools`) — Added to the upstream request and executed by the provider.
+2. **Gateway Internal Tools** (`provider.<name>.EnableInternalTools`) — Function calls are intercepted from the stream, executed by the gateway, and sent back to the provider in a follow-up request. Available for OpenAI and Gemini.
+3. **Built-in MCP Server** (`server.EnableMCP`) — Exposes registered tools through `POST /mcp/v1`. The MCP client manages the tool-call loop.
 
 Configuration constraints:
-- `server.EnableMCP` and `provider.<name>.EnableInternalTools` are mutually exclusive across all providers.
-- Within a provider, `EnableInternalTools` and a non-empty `NativeTools` list are mutually exclusive.
-- Disabling `EnableMCP` or `EnableInternalTools` does not prevent clients from submitting external function tools or using external MCP servers.
+
+- `server.EnableMCP` and `provider.<name>.EnableInternalTools` cannot be enabled at the same time.
+- For a provider, `EnableInternalTools` and a non-empty `NativeTools` list are mutually exclusive.
+- These settings do not disable client-supplied function tools or external MCP servers.
 
 ## Quick Start
 
 ### Docker Compose
 
-Pre-built multi-arch images (`ghcr.io/0xrightc/go-ai-gateway`, `linux/amd64` and `linux/arm64`) are built by GitHub Actions on `v*` tags or manual `workflow_dispatch`. If no tag has been published yet, build the image locally first:
-
-```bash
-docker build -t ghcr.io/0xrightc/go-ai-gateway:latest .
-```
+The Compose file uses `ghcr.io/0xrightc/go-ai-gateway:latest`. A push of a `v*` tag builds and publishes multi-architecture images for `linux/amd64` and `linux/arm64`.
 
 1. Copy `.env.example` to `.env` and set `GATEWAY`:
+
    ```bash
    cp .env.example .env
    ```
-2. Run once to generate the runtime configuration template:
-   ```bash
-   docker compose up
-   ```
-   When `runtime_config/settings_config.yaml` is absent, the process writes the embedded template and exits.
-3. Edit `runtime_config/settings_config.yaml` to enable the required providers, and uncomment/fill the corresponding keys in `.env` (unrecognized keys or empty values fail startup validation).
-4. Start the service:
+
+2. Start the service:
+
    ```bash
    docker compose up -d
    ```
 
-Default listen address: `0.0.0.0:3330`. Full configuration reference: [`internal/configstore/templates/settings.yaml`](internal/configstore/templates/settings.yaml).
+3. On first startup, if `runtime_config/settings_config.yaml` does not exist, the gateway writes the embedded configuration template and exits. Edit the generated file, enable the providers you use, and add their API keys to `.env`.
+
+4. Restart the service:
+
+   ```bash
+   docker compose restart
+   ```
+
+The default listen address is `0.0.0.0:3330`. The configuration reference is in [`internal/configstore/templates/settings.yaml`](internal/configstore/templates/settings.yaml).
 
 ### Local Build
 
-Requires **Go 1.27** and a C compiler (`CGO_ENABLED=1` for `mattn/go-sqlite3`).
+Requires Go 1.27 and a C compiler for SQLite (`CGO_ENABLED=1`).
 
 ```bash
 cp .env.example .env
@@ -134,19 +148,19 @@ go mod download
 go run .
 ```
 
-First-run configuration generation behaves identically to Docker Compose.
+The first run creates `runtime_config/settings_config.yaml` if it is missing.
 
-## Client Integrations
+## Client Configuration
 
-Supported frontends (`frontend.name` in `settings_config.yaml`): **LibreChat** and **OpenWebUI**.
+Select the frontend with `frontend.name` in `runtime_config/settings_config.yaml`.
 
-- **LibreChat**: Reference configuration is available at [`docs/librechat.yaml`](docs/librechat.yaml), covering per-provider endpoints (`/*/v1`), `${GATEWAY_KEY}` bearer auth, forwarded headers (`X-Gateway-User-Id`, `X-Gateway-Chat-Id`, `X-Gateway-Message-Id`, `X-Gateway-Parent-Id`), a utility task endpoint (`X-Gateway-Task: title`), and the built-in MCP server (`/mcp/v1`). Update the gateway host address (`127.0.0.1:3330`) and model defaults for your deployment.
-- **OpenWebUI**: Requires `ENABLE_FORWARD_USER_INFO_HEADERS=true` and custom forwarded headers `X-OpenWebUI-Task`, `X-OpenWebUI-Message-Id`, and `X-OpenWebUI-Parent-Message-Id`.
+- **LibreChat** — A reference configuration is available at [`docs/librechat.yaml`](docs/librechat.yaml). Update the gateway address and model names for your environment.
+- **OpenWebUI** — Enable `ENABLE_FORWARD_USER_INFO_HEADERS=true` and forward `X-OpenWebUI-Task`, `X-OpenWebUI-Message-Id`, and `X-OpenWebUI-Parent-Message-Id`.
 
-## Protocol Research
+## Protocol Captures
 
-Raw upstream API request/response captures, SSE streams, and protocol notes are archived at [0xRightc/llm-api-payloads](https://github.com/0xRightc/llm-api-payloads).
+Raw upstream requests, responses, SSE streams, and protocol notes are maintained in [0xRightc/llm-api-payloads](https://github.com/0xRightc/llm-api-payloads).
 
 ## License
 
-[MIT License](LICENSE).
+[MIT](LICENSE)
