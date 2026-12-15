@@ -1,0 +1,15 @@
+services:
+  go-ai-gateway:
+    image: ghcr.io/0xrightc/go-ai-gateway:latest
+
+    ports:
+      - "3330:3330"
+
+    volumes:
+      - ./data:/app/data
+      - ./.env:/app/.env:ro
+      - ./runtime_config:/app/runtime_config
+      - ./logs:/app/logs
+
+    restart: unless-stopped
+    stop_grace_period: 20s

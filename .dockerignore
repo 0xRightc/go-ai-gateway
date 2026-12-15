@@ -1,0 +1,72 @@
+# ==================== Git ====================
+.git/
+.gitignore
+
+# ==================== IDE ====================
+.idea/
+.vscode/
+.cursor/
+*.iml
+
+# ==================== Build Artifacts ====================
+dist/
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# ==================== Environment / Secrets ====================
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+
+*.pem
+*.key
+*.p12
+*.pfx
+
+credentials.json
+secrets.json
+secret.json
+service-account.json
+
+librechat.yaml
+
+# ==================== Database ====================
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+
+# ==================== Logs / Runtime ====================
+logs/
+tmp/
+temp/
+.cache/
+
+*.log
+*.log.*
+
+# ==================== Docker Local ====================
+docker-compose.override.yml
+docker-compose.override.yaml
+compose.override.yml
+compose.override.yaml
+
+# ==================== Tests / Scratch ====================
+z_mytest/
+z2_mytest/
+scratch/
+.local/
+
+# ==================== OS ====================
+Thumbs.db
+Desktop.ini
+.DS_Store
