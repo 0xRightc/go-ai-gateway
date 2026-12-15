@@ -34,7 +34,7 @@ secrets.json
 secret.json
 service-account.json
 
-librechat.yaml
+docs/librechat.yaml
 
 # ==================== Database ====================
 *.db
