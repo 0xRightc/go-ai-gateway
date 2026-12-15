@@ -12,11 +12,11 @@ func ResolveGeminiMixedTools(
 	input []geminiconv.InputItemToGemini,
 	parentID string,
 	isStateful bool) ([]geminiconv.InputItemToGemini, error) {
-	// 兼容性限制：当前 OpenWebUI 不完整回传 Gemini Thinking 及其必要签名。
-	// Gemini 无状态工具续接要求保留完整的模型调用上下文，
-	// 仅凭前端回传的 function_call / function_result 无法可靠重建。
+	// Compatibility limitation: OpenWebUI currently does not round-trip Gemini thinking blocks and required signatures in full.
+	// Stateless Gemini tool continuation requires the complete model call context,
+	// which cannot be reliably reconstructed from frontend function_call / function_result payloads alone.
 	//
-	// 后续接入能够完整回传上下文的前端时，重建无状态接入。
+	// Re-enable stateless integration once a frontend that preserves full context is used.
 
 	beforeCache := servicescache.GetToolCache(parentID)
 

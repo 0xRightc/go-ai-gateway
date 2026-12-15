@@ -39,7 +39,7 @@ func (cf *ChatFlow) SavePersistData() {
 		select {
 		case result := <-ch:
 			if result.Err != nil {
-				slog.Error("数据库任务失败", "provider", cf.dto.Provider, "error", result.Err.Error())
+				slog.Error("database persistence task failed", "provider", cf.dto.Provider, "error", result.Err.Error())
 			}
 
 			switch result.Name {
@@ -64,7 +64,7 @@ func (cf *ChatFlow) SavePersistData() {
 			pending--
 			recordDone = nil
 			slog.Warn(
-				"数据库持久化任务终止",
+				"database persistence task terminated",
 				"task", goroutine.RecordTask,
 				"provider", cf.dto.Provider,
 				"reason", recordCtx.Err(),
@@ -74,7 +74,7 @@ func (cf *ChatFlow) SavePersistData() {
 			pending--
 			usageDone = nil
 			slog.Warn(
-				"数据库持久化任务终止",
+				"database persistence task terminated",
 				"task", goroutine.UsageTask,
 				"provider", cf.dto.Provider,
 				"reason", usageCtx.Err(),

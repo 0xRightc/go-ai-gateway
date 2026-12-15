@@ -10,18 +10,17 @@ import (
 )
 
 /*
-不同 Provider 的原生协议在字段结构、事件粒度及语义表达上存在差异，
-因此无法保证协议之间的完全等价转换。
+Upstream providers differ in field structure, event granularity, and semantics,
+so exact 1:1 protocol equivalence cannot be guaranteed.
 
-Gateway 以语义对齐为目标，尽可能保留原始协议的信息与行为。
+The gateway targets semantic alignment, preserving original information and
+behavior as faithfully as possible. When a field required by the target protocol
+is absent from the source protocol and cannot be uniquely derived, the gateway
+fills in compatibility values without guaranteeing identical native semantics.
 
-对于目标协议要求、但源协议缺失且无法唯一推导的字段，
-Gateway 可进行必要的兼容性补全，但不保证其与原生字段具有完全相同的语义。
-
-对于补全或重构的非等价字段，Gateway 负责在后续请求中进行识别与还原，
-避免将兼容性字段直接作为原生协议字段透传。
-
-该转换机制不承诺协议能力的完全无损映射。
+Any synthesized or reconstructed compatibility fields must be recognized and
+restored by the gateway on follow-up requests rather than forwarded as native
+fields. This conversion layer does not promise lossless mapping for every feature.
 */
 
 func buildNewLine(event []byte, dataLine []byte) []byte {
@@ -264,7 +263,7 @@ func (g GeminiTextStart) GeminiTo() ([]byte, bool, error) {
 			Role:    "assistant",
 		},
 
-		//	sequence_number 无法复现,全局计数非核心字段,强行复现无难度,但实际价值远低于风险
+		// sequence_number is omitted; it is non-essential and maintaining a synthetic global counter adds risk with little value.
 	})
 
 	if err != nil {
@@ -309,8 +308,8 @@ type GeminiFuncItem struct {
 	ID     string `json:"id"`
 	Type   string `json:"type"`
 	Status string `json:"status"`
-	// Gemini SSE 事件start为{}对象,OpenAI为""
-	// Gemini Delta 为String类型
+	// Gemini SSE start events carry {} as arguments, whereas OpenAI uses "";
+	// Gemini delta events carry arguments as string chunks.
 	Arguments string `json:"arguments"`
 	CallID    string `json:"call_id"`
 	Name      string `json:"name"`
@@ -565,9 +564,9 @@ type GeminiDoneText struct {
 	Logprobs     []any  `json:"logprobs"`
 	OutputIndex  int64  `json:"output_index"`
 
-	// Text字段若要补发,就从增量严格补发,不要给空值,
-	// 部分前端(OpenWebui) (视所使用前端而定)
-	// 会从Done事件直接提取Text 并覆盖增量记录,导致前端幽灵显式
+	// Populate Text from accumulated deltas rather than leaving it empty;
+	// some frontends (such as OpenWebUI) overwrite streamed content with the done
+	// event's Text field, causing a "ghost UI" reset if empty.
 	Text string `json:"text"`
 }
 
@@ -718,47 +717,46 @@ type GeminiInteraction struct {
 	Model   string      `json:"model"`
 	Created int64       `json:"created_at"`
 
-	// TODO: Responses 最终 Output 快照的完整性及 SDK 兼容性处理。
+	// TODO: Final Responses output snapshot completeness and SDK compatibility.
 	//
-	// 当前不聚合完整 Output，利用 JSON v2 默认行为将 nil slice
-	// 序列化为 []，避免客户端因字段缺失而发生异常。
+	// We currently do not aggregate the full output array and rely on JSON v2's
+	// default behavior to serialize a nil slice as [], avoiding client crashes
+	// caused by a missing `output` field.
 	//
-	// LibreChat 实测（2026-12-13）：
-	//   - output: []      正常，文本及工具调用均可完整消费。
-	//   - output 缺失     报错：Cannot read properties of undefined (reading 'map')。
-	//   - output: null    尚未测试。
+	// LibreChat test results (2026-12-13):
+	//   - output: []      works; both text and tool calls are consumed properly.
+	//   - output omitted  error: Cannot read properties of undefined (reading 'map').
+	//   - output: null    not yet tested.
 	//
-	// 新版 OpenAI SDK 可能存在以下处理策略（待版本确认及回归验证）：
-	//   - 缺失或 null：根据此前的流式事件重建 Output。
-	//   - 非 null 数组（包括 []）：作为最终 Output 快照处理。
+	// Newer OpenAI SDK versions may behave as follows (pending version verification):
+	//   - omitted or null: reconstruct Output from preceding streaming events.
+	//   - non-null array (including []): treat as the authoritative final snapshot.
 	//
-	// SDK 的最终快照处理与客户端 UI 渲染属于不同层级，
-	// 需警惕最终快照覆盖已聚合内容，导致文本或工具调用丢失。
+	// SDK snapshot reconstruction and client UI rendering operate at different layers;
+	// watch out for final snapshots overwriting already-accumulated text or tool calls.
 	//
-	// 若未来出现兼容性问题，可考虑以下两种方案：
-	//   1. 省略 Output 或传递 null，交由支持该机制的 SDK 重建。
-	//   2. Gateway 收集 response.output_item.done 中的完整 Item，
-	//      按 output_index 排列并构建最终 Output 快照。
+	// If compatibility issues arise in the future, consider two options:
+	//   1. Omit Output or send null so compatible SDKs reconstruct it.
+	//   2. Collect completed items from response.output_item.done ordered by
+	//      output_index to build a full final Output snapshot.
 	//
-	// 当前保持空数组策略，不提前引入额外的状态聚合成本。
+	// Keep the empty-array strategy for now to avoid premature state aggregation overhead.
 	//
-	// 历史兼容性问题：
-	// 此前 OpenWebUI 曾出现流式文本正常显示，但在接收后续 Done
-	// 事件后，已显示内容被空文本覆盖的“幽灵 UI”现象。
+	// Historical compatibility note:
+	// OpenWebUI previously exhibited a "ghost UI" bug where streamed text rendered
+	// normally but was overwritten with empty text upon receiving a subsequent done event.
+	// That issue stemmed from OpenWebUI's own state update logic rather than the OpenAI
+	// SDK's Output reconstruction, though both share the same root cause: mismatches
+	// between incremental deltas and final snapshots when consumers treat the final
+	// snapshot as authoritative.
 	//
-	// 该问题发生于 OpenWebUI 自身实现的协议消费及状态更新逻辑，
-	// 而非 OpenAI SDK 的 Output 重建机制。
-	//
-	// 两者本质上属于同一类问题：增量数据与最终快照不一致，
-	// 消费端可能将最终快照视为权威数据，覆盖此前已聚合的内容。
-	//
-	// 因此需同时关注 SDK 的响应重建机制与客户端自身的状态更新策略，
-	// 不应将某个客户端的兼容行为视为协议层面的通用保证。
+	// Monitor both SDK reconstruction and client state update policies; do not assume
+	// a single client's behavior represents a universal protocol guarantee.
 	Output []schemas.OpenaiOutputItem `json:"output"`
 }
 
-// 流式与非流式响应共用 GeminiUsage，
-// 通过 MarshalJSONTo 统一完成 Usage 到 OpenAI Responses 协议的映射。
+// GeminiUsage is shared across streaming and non-streaming responses,
+// mapping usage to the OpenAI Responses format via MarshalJSONTo.
 
 type GeminiComplete struct {
 	Interaction GeminiInteraction `json:"interaction"`

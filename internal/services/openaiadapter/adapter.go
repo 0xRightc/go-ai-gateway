@@ -47,8 +47,8 @@ func (adapter *OpenAIAdapter) GetNextFuncReq() (schemas.Request, error) {
 		adapter.dto.WebUIHeaders,
 	)
 
-	// openAI Responses接口,并不要求func_call_output进行按序返回
-	// 此为作者个人喜好,别问为什么排序
+	// OpenAI Responses API does not require function_call_output items to be ordered;
+	// sorting by output index here is purely for deterministic output ordering.
 	resultSort := slices.SortedFunc(
 		slices.Values(adapter.Local),
 		func(a, b toolcalls.CollectTool) int {
@@ -135,7 +135,7 @@ func (adapter *OpenAIAdapter) parseCompleted(eventMetaData sse.EventMetaData) er
 	if err != nil {
 		return err
 	}
-	// 在当前设计中,并不二次使用output,所以无需clone,若后续设计进行复用,需要考虑引用问题
+	// Output is not reused later in the current design, so cloning is unnecessary; revisit if reused in the future.
 	adapter.CompletedDto = baseCompleted
 
 	localAmount := len(adapter.Local)
@@ -187,7 +187,7 @@ func (adapter *OpenAIAdapter) parseCompleted(eventMetaData sse.EventMetaData) er
 }
 
 func (adapter *OpenAIAdapter) NormalizeResponse(line []byte) error {
-	// nonStream 不进行复杂任务调度
+	// Non-streaming mode does not handle complex task orchestration.
 	var baseResponse schemas.ResponseCompleted
 
 	if err := json.Unmarshal(line, &baseResponse.Response); err != nil {
@@ -197,7 +197,7 @@ func (adapter *OpenAIAdapter) NormalizeResponse(line []byte) error {
 	if slices.ContainsFunc(baseResponse.Response.Output, func(item schemas.OpenaiOutputItem) bool {
 		return item.Type == "function_call"
 	}) {
-		return fmt.Errorf("openAI nonStream 不承载tool执行,请切换模式后重试")
+		return fmt.Errorf("OpenAI non-streaming mode does not support tool execution; please switch modes and retry")
 	}
 
 	adapter.CompletedDto = baseResponse

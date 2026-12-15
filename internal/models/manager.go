@@ -42,7 +42,7 @@ func NewHandlerModels(client *apiclient.APIClient) *HandlerModels {
 func (cm *HandlerModels) getModels(name provider.Name) (ResponseModels, bool, error) {
 	cache, ok := cm.cache[name]
 	if !ok {
-		return ResponseModels{}, false, fmt.Errorf("getModels: provider %s not found 缓存穿透", name)
+		return ResponseModels{}, false, fmt.Errorf("getModels: provider %s not found in cache", name)
 	}
 
 	cache.mu.RLock()

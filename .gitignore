@@ -249,3 +249,5 @@ scratch/
 z_mytest/
 z2_mytest/
 data/
+runtime_config/*
+!runtime_config/.gitkeep

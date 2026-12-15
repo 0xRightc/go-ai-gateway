@@ -55,14 +55,14 @@ func NewChatFlow(appCtx *appcontext.AppCtx, ctx context.Context, dto schemas.Req
 
 	transForm, ok := providerRunner.TransformMapping[dto.Provider]
 	if !ok {
-		return nil, fmt.Errorf("providerRunner 发生穿透, 未知provider: %s", dto.Provider)
+		return nil, fmt.Errorf("providerRunner lookup failed, unknown provider: %s", dto.Provider)
 	}
 
 	cf.transform = transForm
 
 	adapter, ok := services.AdapterMapping[dto.Provider]
 	if !ok {
-		return nil, fmt.Errorf("provider adapter 穿透,未知provider: %s", dto.Provider)
+		return nil, fmt.Errorf("provider adapter lookup failed, unknown provider: %s", dto.Provider)
 	}
 
 	result, err := adapter(dto, appCtx)
@@ -110,7 +110,7 @@ func (cf *ChatFlow) chatFlowStep(resp iter.Seq2[[]byte, error]) iter.Seq2[[]byte
 					holdStatus := cf.adapter.GetHoldStatus()
 					switch holdStatus.Mode {
 					case schemas.HoldPending:
-						err := fmt.Errorf("%s:SSE流式响应结束,预期生成HoldStatus,实际为空", cf.dto.Provider)
+						err := fmt.Errorf("%s: SSE stream ended without a resolved HoldStatus", cf.dto.Provider)
 						slog.Error(err.Error())
 						yield(nil, err)
 						return
@@ -137,7 +137,7 @@ func (cf *ChatFlow) chatFlowStep(resp iter.Seq2[[]byte, error]) iter.Seq2[[]byte
 				}
 
 			case nonStreamStep:
-				//  非流式非核心接口,仅保留基本文本响应,不承载复杂任务和tool执行响应,用于常规开发调试和基础响应
+				// Non-streaming is a lightweight path for basic text responses and debugging; it does not handle complex tasks or tool execution.
 				var data []byte
 				count := 0
 
@@ -248,8 +248,8 @@ func (cf *ChatFlow) Run() (FlowResponse, error) {
 	resp := providerRunner.RunnerHandler(cf.transform, cf.appCtx, cf.dto)
 
 	if cf.dto.IsTask && cf.dto.Stream {
-		slog.Error("utility Task任务流式穿透,网关业务逻辑代码错误", "provider", cf.dto.Provider)
-		return FlowResponse{}, fmt.Errorf("utility Task任务流式穿透,网关业务逻辑代码错误")
+		slog.Error("utility task unexpectedly reached streaming path: gateway logic error", "provider", cf.dto.Provider)
+		return FlowResponse{}, fmt.Errorf("utility task unexpectedly reached streaming path: gateway logic error")
 	}
 
 	if !cf.dto.IsTask {
@@ -266,16 +266,16 @@ func (cf *ChatFlow) Run() (FlowResponse, error) {
 
 			count++
 			if count > 1 {
-				slog.Error("非流式 Runner 返回了多个响应", "provider", cf.dto.Provider)
-				return FlowResponse{}, fmt.Errorf("非流式 Runner 返回了多个响应")
+				slog.Error("non-stream runner returned multiple responses", "provider", cf.dto.Provider)
+				return FlowResponse{}, fmt.Errorf("non-stream runner returned multiple responses")
 			}
 
 			nonStreamData = nonStream
 		}
 
 		if count == 0 {
-			slog.Error("非流式 Runner 未返回响应", "provider", cf.dto.Provider)
-			return FlowResponse{}, fmt.Errorf("非流式 Runner 未返回响应")
+			slog.Error("non-stream runner returned no response", "provider", cf.dto.Provider)
+			return FlowResponse{}, fmt.Errorf("non-stream runner returned no response")
 		}
 
 		resultResp.Body = io.NopCloser(bytes.NewReader(nonStreamData))

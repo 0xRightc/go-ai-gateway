@@ -53,7 +53,7 @@ type UsageToResponses struct {
 }
 
 func (u *ClaudeUsage) MarshalJSONTo(enc *jsontext.Encoder) error {
-	// OpenAI的inputTokens 是完整展示,而Claude 的inputTokens 需要累计相加缓存才是一轮的完整
+	// OpenAI reports total input tokens directly, whereas Claude separates cache creation and read tokens.
 	inputTokens := u.InputTokens + u.CacheCreationTokens + u.CacheReadInputTokens
 
 	usageSchema := UsageToResponses{

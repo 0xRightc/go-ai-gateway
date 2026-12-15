@@ -12,12 +12,12 @@ type RPCErrorCode int
 // https://www.jsonrpc.org/specification
 
 const (
-	ParseError     RPCErrorCode = -32700 // JSON 解析错误
-	InvalidRequest RPCErrorCode = -32600 // 无效请求
-	MethodNotFound RPCErrorCode = -32601 // 方法不存在
-	InvalidParams  RPCErrorCode = -32602 // 无效参数
-	InternalError  RPCErrorCode = -32603 // RPC 内部错误
-	ServerError    RPCErrorCode = -32000 // 自定义服务端错误
+	ParseError     RPCErrorCode = -32700 // Invalid JSON
+	InvalidRequest RPCErrorCode = -32600 // Invalid Request
+	MethodNotFound RPCErrorCode = -32601 // Method not found
+	InvalidParams  RPCErrorCode = -32602 // Invalid params
+	InternalError  RPCErrorCode = -32603 // Internal JSON-RPC error
+	ServerError    RPCErrorCode = -32000 // Custom server error
 )
 
 type JsonRPCError struct {

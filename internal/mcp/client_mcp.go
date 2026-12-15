@@ -55,11 +55,11 @@ func (v *VersionValue) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return fmt.Errorf("mcp: failed to unmarshal version: %w", err)
 	}
 
-	// 当前 Gateway MCP 仅实现 2025-11-25 协议。
-	// Mcp 协议已更新破坏性版本 2026-07-28
-	// 由于客户端由第三方维护，协议升级时间不可控，
-	// 此处主动锁定版本，避免客户端升级后产生静默的协议兼容问题。
-	// 待支持多版本协议后，再改为版本协商及动态路由机制。
+	// The gateway MCP server currently implements only protocol version 2025-11-25.
+	// The MCP specification introduced breaking changes in 2026-07-28.
+	// Because clients are maintained by third parties on unpredictable upgrade schedules,
+	// we pin the version explicitly to avoid silent compatibility issues.
+	// Switch to version negotiation and dynamic routing once multi-version support is added.
 	if *v != "2025-11-25" {
 		slog.Warn("Unsupported MCP protocol version",
 			"received", *v,

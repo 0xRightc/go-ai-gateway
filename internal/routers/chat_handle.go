@@ -39,7 +39,7 @@ func ChatHandler(appCtx *appcontext.AppCtx, buildBodyHandler buildbody.BodyBuild
 
 		chatFlow, err := chatflow.NewChatFlow(appCtx, r.Context(), dto)
 		if err != nil {
-			slog.Error("ChatFlow 初始化失败",
+			slog.Error("failed to initialize ChatFlow",
 				"error", err,
 				"provider", dto.Provider,
 			)

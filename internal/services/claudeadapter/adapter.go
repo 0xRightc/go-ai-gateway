@@ -43,7 +43,7 @@ func (c *ClaudeAdapter) GetHoldStatus() schemas.HoldStatus {
 }
 
 func (c *ClaudeAdapter) GetPersistData() dbtables.PersistData {
-	// 预留有状态接入,但并不实际进行分配,不进行parameters 写库
+	// Reserved for future stateful support; no parameters are currently persisted.
 	//var parameters map[string]any
 	//if c.CompletedDto.Response.RespID != "" {
 	//	parameters = nil
@@ -73,7 +73,7 @@ func (c *ClaudeAdapter) NormalizeResponse(line []byte) error {
 	if slices.ContainsFunc(Completed.Response.Output, func(item schemas.OpenaiOutputItem) bool {
 		return item.Type == "function_call"
 	}) {
-		return fmt.Errorf(" claude nonStream 不承载tool执行,请切换模式后重试")
+		return fmt.Errorf("claude non-streaming mode does not support tool execution; please switch modes and retry")
 	}
 
 	c.CompletedDto = Completed

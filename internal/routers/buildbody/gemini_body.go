@@ -52,12 +52,13 @@ func buildStatefulInput(input []geminiconv.InputItemToGemini) []geminiconv.Input
 	return input[start:]
 }
 
-// 注意:
-// Paid Tier（付费层级）：最长保留 55 天（在 Google AI Studio 中通常支持配置 7、14、28 或 55 天），到期后会自动清理。
-// Free Tier（免费层级）：只保留 1 天
-// 结合自身API 情况进行动态调整，55天不是标准固定,是属于付费层级的默认天数,若在控制台修改了时间,需进行相对应的更改
-// store: true 该键在不传的情况下默认为true,若显式设置为False,model后端依然会返回interactionID,但不再具有持久性,无法状态续接
-// openAI 有状态相似
+// Notes:
+// Paid tier: retained for up to 55 days (Google AI Studio typically allows configuring 7, 14, 28, or 55 days) before automatic cleanup.
+// Free tier: retained for 1 day only.
+// Adjust state_ttl_days dynamically based on your API tier and console retention settings (55 days is only the default for paid tier).
+// store defaults to true when omitted; if explicitly set to false, the backend still returns an interaction ID,
+// but it is not persisted and cannot be used for stateful continuation.
+// Similar behavior applies to stateful OpenAI requests.
 func getLastInteractionID(
 	newDto geminiconv.GeminiResponse,
 	header frontend.HeadersMeta,
@@ -93,7 +94,7 @@ func getLastInteractionID(
 	}
 
 	if time.Since(createdAt) >= interactionTTL {
-		slog.Warn("Gemini interaction过期,重建执行")
+		slog.Warn("Gemini interaction expired, starting fresh conversation")
 		return newDto, nil
 	}
 
@@ -108,7 +109,7 @@ func getLastInteractionID(
 
 	interactionID, ok := v1ID.(string)
 	if !ok || interactionID == "" {
-		slog.Error("Gemini Parameters数据库字段非法存储, interactionID", "interactionID", interactionID)
+		slog.Error("invalid interaction_id stored in Gemini Parameters", "interactionID", interactionID)
 		return newDto, nil
 	}
 
@@ -174,7 +175,7 @@ func BuildGeminiBody(
 		requestDto.IsTask = true
 
 	} else {
-		// Remote TOOL非空下,强制走流式,该规则非provider/gateway规则,为前端openWebui的自身限制
+		// Force streaming when remote tools are present; this is an OpenWebUI frontend constraint rather than a provider or gateway rule.
 		if len(newDto.Tools) != 0 {
 			newDto.Stream = true
 		}

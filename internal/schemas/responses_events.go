@@ -55,7 +55,7 @@ type ResponseMetrics struct {
 	} `json:"usage"`
 }
 
-// OpenaiOutputItem 表示 OpenAI Responses 协议中的输出项。
+// OpenaiOutputItem represents an output item in the OpenAI Responses protocol.
 type OpenaiOutputItem struct {
 	Type string `json:"type"`
 	ID   string `json:"id"`
@@ -63,8 +63,8 @@ type OpenaiOutputItem struct {
 	Extra jsontext.Value `json:",embed"`
 }
 
-// OpenaiCompleted 表示 OpenAI Responses 协议的完成事件。
-// 同时适用于返回兼容 Responses 结构的其他 Provider。
+// ResponseCompleted represents the completion event in the OpenAI Responses protocol.
+// It also applies to other providers returning a compatible Responses structure.
 
 type ResponseCompleted struct {
 	Type     string `json:"type"`

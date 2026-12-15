@@ -17,10 +17,10 @@ import (
 
 type ResponseTransform func(io.ReadCloser, bool) (io.ReadCloser, error)
 
-// ResponseTransform 转换响应读取接口。
-// 原始 body 由 RunnerHandler 负责关闭。
-// 返回的 reader 由 RunnerHandler 单独关闭；
-// 其 Close 不得再次关闭原始 body。
+// ResponseTransform adapts an upstream response body reader.
+// The original body is closed by RunnerHandler.
+// The returned reader is closed separately by RunnerHandler
+// and its Close method must not close the original body again.
 
 type NonStreamConverter func(io.ReadCloser) ([]byte, error)
 

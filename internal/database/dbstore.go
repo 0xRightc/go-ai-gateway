@@ -41,7 +41,7 @@ func NewDBStore(rootPath string) (*DBStore, error) {
 func (d *DBStore) openDB() (*gorm.DB, error) {
 	dbPath := filepath.Join(d.rootPath, "data", "gateway.db")
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0755); err != nil {
-		return nil, fmt.Errorf("data 执行目录创建失败: %w", err)
+		return nil, fmt.Errorf("failed to create data directory: %w", err)
 	}
 
 	params := url.Values{

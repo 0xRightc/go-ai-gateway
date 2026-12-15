@@ -96,16 +96,16 @@ func (c *ClaudeStreamConverter) transform(line []byte) ([]byte, bool, error) {
 			return nil, false, err
 		}
 
-		// start 二级路由 开始
+		// Secondary routing for content_block_start
 		switch startRouteData.ContentBlock.Type {
-		// Claude Thinking Block 与 Responses Reasoning Item 采用一对一映射。
-		// OpenAI 原生响应可能在带 Summary 的 Reasoning Item 之前，
-		// 额外产生一组独立的 output_item.added / output_item.done 事件。
+		// Claude Thinking Blocks map 1:1 to Responses Reasoning Items.
+		// Native OpenAI responses may emit an extra standalone output_item.added /
+		// output_item.done pair before a Reasoning Item with a summary.
 		//
-		// 此处有意不构造该额外 Reasoning Item，仅补全当前 Block 对应的
-		// Item 及 Summary 生命周期事件。
-		// Gemini Converter 已采用相同策略，并通过 LibreChat 回归测试。
-		// LibreChat 内置使用官方OpenAI JS SDK
+		// We intentionally omit that extra item and only emit the lifecycle events
+		// for the current block and its summary.
+		// Gemini Converter uses the same strategy and passed LibreChat regression
+		// testing (LibreChat uses the official OpenAI JS SDK).
 		case "thinking":
 			itemId := buildHexID("rs_")
 			nextIndex := c.obtainNextOutputIndex()
@@ -222,8 +222,8 @@ func (c *ClaudeStreamConverter) transform(line []byte) ([]byte, bool, error) {
 			)
 		}
 
-	//	claude 与Gemini 同样无completed事件，且usage等信息暴露于message_stop之前
-	// 此处仅收集，并不发放
+	// Like Gemini, Claude has no explicit completed event; usage and stop_reason arrive
+	// before message_stop, so collect them here and emit upon message_stop.
 	case "message_delta":
 		return c.buildCompletedEvent(line)
 

@@ -21,7 +21,7 @@ import (
 func verifyInput(input []map[string]any) error {
 	inputLen := len(input)
 	if inputLen == 0 {
-		return fmt.Errorf("input is empty, 非法请求")
+		return fmt.Errorf("input is empty: invalid request")
 	}
 
 	last := input[inputLen-1]
@@ -56,7 +56,7 @@ func GetLastRespID(
 
 	result, err := db.GetLatestChatRecord(webuiCtx, ctx)
 	if err != nil {
-		slog.Error("GetLatestChatRecord 查询数据库出现错误", "err", err)
+		slog.Error("GetLatestChatRecord database query failed", "err", err)
 		return nil, "", err
 	}
 
@@ -69,7 +69,7 @@ func GetLastRespID(
 	}
 
 	if time.Now().Unix()-result.CreatedAt >= int64(respTTL.Seconds()) {
-		slog.Info("OpenAi resp_id过期,重建执行")
+		slog.Info("OpenAI resp_id expired, starting fresh conversation")
 		return StatelessCleaning(input), "", nil
 	}
 
@@ -79,13 +79,13 @@ func GetLastRespID(
 
 	respID, ok := result.Parameters["resp_id"]
 	if !ok {
-		slog.Error("OpenAi 数据库出现空值存储respID")
+		slog.Error("OpenAI chat record missing resp_id in database")
 		return StatelessCleaning(input), "", nil
 	}
 
 	respIDStr, ok := respID.(string)
 	if !ok || respIDStr == "" || !strings.HasPrefix(respIDStr, "resp_") {
-		slog.Error("OpenAi Parameters数据库字段非法存储, resp_id", "resp_id", respID)
+		slog.Error("invalid resp_id stored in OpenAI Parameters", "resp_id", respID)
 		return StatelessCleaning(input), "", nil
 	}
 
@@ -110,7 +110,7 @@ func BuildOpenaiBody(
 	err := json.UnmarshalRead(body, newDto)
 	if err != nil {
 		slog.Error("Build OpenaiBody Unmarshal failed", "error", err)
-		return schemas.Request{}, fmt.Errorf("request body 读取失败: %w", err)
+		return schemas.Request{}, fmt.Errorf("failed to read request body: %w", err)
 	}
 
 	//fn()
@@ -120,7 +120,7 @@ func BuildOpenaiBody(
 	//===============================
 
 	if newDto.Model == "" {
-		return schemas.Request{}, fmt.Errorf("model is empty, model非法输入")
+		return schemas.Request{}, fmt.Errorf("model is empty: invalid model input")
 	}
 
 	if err = infra.VerifyIllegalModel(newDto.Model, providerConfig); err != nil {
@@ -137,10 +137,10 @@ func BuildOpenaiBody(
 
 	newDto.RespID = nil
 
-	/*	Utility Task 为一次性独立请求，不继承主会话 Response State。
-		OpenAI 不接受 context_management=[]；compact_threshold=None 实测可正常请求，
-		但官方未定义 None 的具体语义。此类短请求即使采用默认 Compaction 阈值，
-		也不会影响 Gateway 的主 Conversation State。*/
+	/*	Utility tasks are one-off standalone requests and do not inherit the main conversation response state.
+		OpenAI does not accept context_management=[]; compact_threshold=null works in practice,
+		though its exact semantics are undocumented. Using the default compaction threshold for these
+		short utility requests does not affect the gateway's main conversation state. */
 	if webuiCtx.IsTask {
 		newDto.Stream = false
 		requestDto.IsTask = true
@@ -172,7 +172,7 @@ func BuildOpenaiBody(
 		}
 		newDto.Input = mergeToolInput
 
-		// 仅对正常聊天中的 OpenWebUI 远程 Tool 强制流式
+		// Force streaming only when OpenWebUI remote tools are present in normal chat requests.
 		if len(newDto.Tools) > 0 {
 			newDto.Stream = true
 		}

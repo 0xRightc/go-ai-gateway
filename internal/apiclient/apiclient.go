@@ -89,7 +89,7 @@ func (c *APIClient) getHeaders(name provider.Name) (http.Header, error) {
 	config, ok := c.endpoints[name]
 	if !ok {
 		return nil, &apperror.GatewayError{
-			Message:    fmt.Sprintf("%s API Key 未配置", name),
+			Message:    fmt.Sprintf("%s API key is not configured", name),
 			Code:       "provider_key_missing",
 			HTTPStatus: http.StatusInternalServerError,
 		}
@@ -166,7 +166,7 @@ func (c *APIClient) DoRun(reqDTO schemas.Request) (*http.Response, error) {
 			}
 		}
 
-		// TODO: 成功返回的 resp.Body 必须由调用方 Close，释放连接,DoRun仅在 handleUpstreamError中close
+		// TODO: Caller must close resp.Body on success to release the connection; DoRun only closes it in handleUpstreamError.
 		resp, err := c.client.Do(currentReq)
 		if err != nil {
 			if ctxErr := currentReq.Context().Err(); ctxErr != nil {
@@ -182,7 +182,7 @@ func (c *APIClient) DoRun(reqDTO schemas.Request) (*http.Response, error) {
 			}
 
 			if shouldRetryTransport(err) {
-				slog.Warn("网络异常，准备重试",
+				slog.Warn("transport error, preparing to retry",
 					"provider", reqDTO.Provider,
 					"attempt", attempt,
 					"error", err,
@@ -204,11 +204,11 @@ func (c *APIClient) DoRun(reqDTO schemas.Request) (*http.Response, error) {
 			}
 
 			if isRetry {
-				slog.Warn("client执行重试", "retry", attempt)
+				slog.Warn("retrying upstream request", "retry", attempt)
 				continue
 			}
 
-			slog.Error("handleUpstreamError 穿透错误,未命中err and isRetry")
+			slog.Error("handleUpstreamError reached unexpected state: neither error nor retry")
 			return nil, &apperror.GatewayError{
 				Message:    "handleUpstreamError: unreachable state (retry=false, err=nil)",
 				Code:       "gateway_internal_invariant",
@@ -221,7 +221,7 @@ func (c *APIClient) DoRun(reqDTO schemas.Request) (*http.Response, error) {
 	}
 
 	return nil, &apperror.GatewayError{
-		Message:    fmt.Sprintf("重试已达最大次数,放弃本次执行, provider: %s", reqDTO.Provider),
+		Message:    fmt.Sprintf("max retry attempts reached, aborting request, provider: %s", reqDTO.Provider),
 		Code:       "run_maxRetry_failed",
 		HTTPStatus: http.StatusBadGateway,
 	}

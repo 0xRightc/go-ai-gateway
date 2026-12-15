@@ -12,20 +12,17 @@ import (
 )
 
 /*
-Package buildBody(Converter) 负责将 OpenAI Responses 协议转换为 Gemini Interactions 协议。
+Package geminiconv converts OpenAI Responses requests into Gemini Interactions requests.
 
-本模块以最大程度保留原始协议的功能与语义为目标，
-在目标协议允许的范围内进行映射与适配。
+It aims to preserve original protocol capabilities and semantics within the bounds
+supported by the target protocol. Because the two protocols differ in structure,
+features, and interaction models, full equivalence is not guaranteed and unsupported
+features are not forcibly emulated.
 
-由于两者在数据结构、功能支持及交互机制上存在客观差异，
-本模块不保证协议间的完全等价，也不对目标协议不支持的能力进行强行兼容。
-
-- GateWay 对于Input协议字段仅接收Array,不接受纯字符串形式,
-  disable：
-   - input: "hello"
-
-- input内部Item接受content:string,这是Gateway规则,非Provider规则
-
+- The gateway accepts only an array for top-level `input`, not a plain string
+  (e.g., `input: "hello"` is rejected).
+- Individual items inside `input` may accept `content` as a string (gateway rule,
+  not a provider requirement).
 */
 
 type GeminiVisionStruct struct {
@@ -115,9 +112,8 @@ type ItemContentToGemini struct {
 type SnapItemContentToGemini ItemContentToGemini
 
 func (c *ItemContentToGemini) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	// 本转换器仅处理 OpenAI Responses 输入侧的文本与图像内容。
-	// Gemini Interactions 虽支持更丰富的多模态输入，但这些能力属于目标协议的独立扩展，
-	// 不在当前协议转换策略的适配范围内。
+	// This converter handles only text, image, and document inputs from OpenAI Responses.
+	// Richer Gemini Interactions multimodal extensions are outside the current scope.
 	if err := json.UnmarshalDecode(dec, (*SnapItemContentToGemini)(c)); err != nil {
 		return err
 	}
@@ -125,8 +121,8 @@ func (c *ItemContentToGemini) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	switch c.Type {
 	case "input_text", "output_text":
 		c.Type = "text"
-		// 此处保留扩展,Annotations字段有大量无法映射的内容,如web_search虽然结构体完全一致
-		// 但是索引单位index,openAI与Gemini是两个坐标系
+		// Drop annotations here; many fields cannot be mapped cleanly across protocols
+		// (e.g., web_search citation indices use different coordinate systems between OpenAI and Gemini).
 		if c.Annotations != nil {
 			c.Annotations = nil
 		}
@@ -146,13 +142,13 @@ type InputItemToGemini struct {
 	IsSkip bool   `json:"-"`
 	Type   string `json:"type"`
 
-	// name字段在Gemini部分文档中标注为options而非required,实测该字段缺失
-	// Gemini后端会直接报错
+	// Although some Gemini docs list `name` as optional, the backend rejects requests
+	// when this field is omitted.
 	Name *string `json:"name,omitzero"`
 
-	// CallID 用于跨 Item 工具调用关联。
-	// function_call 完成历史关联后清除此字段，
-	// function_result 保留此字段并参与最终序列化。
+	// CallID correlates tool calls and results across items.
+	// Cleared on function_call after historical name resolution, and retained on
+	// function_result for final serialization.
 	CallID *string `json:"call_id,omitzero"`
 
 	Role    *string                `json:"role,omitzero"`
@@ -163,7 +159,7 @@ type InputItemToGemini struct {
 
 func (m *MessageContentToGemini) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	switch dec.PeekKind() {
-	// Gemini同样支持content为string的情况,此处进行强转,为Gateway行为
+	// Gemini also accepts string content directly; normalize to an array item per gateway convention.
 	case '"':
 		var s string
 		if err := json.UnmarshalDecode(dec, &s); err != nil {
@@ -227,9 +223,9 @@ func (item *InputItemToGemini) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 
 		switch *item.Role {
-		// Gemini Interactions 不支持 input 级别的 system/developer 指令。
-		// 由于迁移至顶层 system_instruction 无法保证历史指令语义一致，
-		// 当前暂不支持此类消息，直接跳过。
+		// Gemini Interactions does not support input-level system/developer messages.
+		// Hoisting them into top-level system_instruction cannot preserve historical semantics,
+		// so they are skipped.
 		case "system", "developer":
 			item.IsSkip = true
 
@@ -247,32 +243,30 @@ func (item *InputItemToGemini) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 
 	case "function_call":
 		/*
-			Gemini Interactions Function Call 协议差异：
+			Gemini Interactions function_call protocol differences:
 
-			1. 流式 step.delta / arguments_delta：
-			   arguments 为 JSON string，承载 JSON 参数文本片段。
+			1. Streaming step.delta / arguments_delta:
+			   `arguments` is a JSON string carrying partial argument text chunks.
 
-			2. 非流式 function_call：
-			   arguments 为 JSON object。
+			2. Non-streaming function_call:
+			   `arguments` is a JSON object.
 
-			3. 无状态历史回传 function_call：
-			   arguments 必须恢复为 JSON object，不能直接传 JSON string。
-			   (what fucking are you doing？ Gemini, Why? Why? Why?)
+			3. Stateless historical replay function_call:
+			   `arguments` must be restored as a JSON object rather than a JSON string.
 
-			注意：
-			OpenAI Responses 的 function_call.arguments 始终为 JSON string。
-			因此从 OpenAI 历史转换到 Gemini 时，必须将 arguments
-			字符串内容解析为 JSON 对象，不能直接使用 string 或二次 Marshal。
+			Note:
+			OpenAI Responses always represents function_call.arguments as a JSON string.
+			When converting OpenAI history to Gemini, pass the raw JSON object value
+			directly without keeping it as a string or double-marshaling.
 
-			该规则只针对 function_call.arguments，
-			不要与 function_result 的 result/text 字段混淆。
+			This rule applies only to function_call.arguments, not to function_result.result[].text.
 		*/
 		item.Content = nil
 		if item.FuncExtra == nil {
 			return errors.New("missing function extra field")
 		}
 		var rawCall struct {
-			// 该ID为FC_ID,Gemini无该字段
+			// OpenAI fc_id; Gemini has no corresponding field.
 			ID string `json:"id"`
 
 			Arguments string `json:"arguments"`
@@ -295,7 +289,7 @@ func (item *InputItemToGemini) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			ID        string         `json:"id"`
 			Arguments jsontext.Value `json:"arguments"`
 		}{
-			// func_call下Gemini该字段为ID
+			// Under function_call, Gemini expects call_id in the `id` field.
 
 			ID:        *item.CallID,
 			Arguments: args,
@@ -325,15 +319,14 @@ func (item *InputItemToGemini) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 
-		// OpenAI function_call_output 与 Gemini function_result 的结果结构不同。
-		// 当前仅支持 OpenAI output 为字符串的情况，
-		// 将其映射为 Gemini result 中的单个 text 内容项。
-		// 暂不处理 output 为内容项数组的情况，避免未经验证的多模态映射。
+		// OpenAI function_call_output and Gemini function_result differ in result structure.
+		// Only string output is currently supported, mapped to a single Gemini text item.
+		// Array-form outputs are not handled yet to avoid unverified multimodal mapping.
 		dataBytes, err := json.Marshal(struct {
-			//  Name string json:"name"
-			//  尽管 function_result.name 在文档中标注为可选，
-			//  但 Gemini 在无状态和有状态交互中都会拒绝缺少该字段的请求。
-			//  已于 2026-11-24 直接针对原生 API 验证。
+			// Name string `json:"name"`
+			// Although function_result.name is documented as optional, Gemini rejects
+			// requests missing it in both stateless and stateful interactions
+			// (verified against the native API on 2026-11-24).
 
 			Result []struct {
 				Type string `json:"type"`
@@ -441,17 +434,14 @@ func NewGeminiResponse() GeminiResponse {
 }
 
 func (g *GeminiResponse) ResolveFunctionNames() {
-	// ResolveFunctionNames 负责 Gemini 历史上下文中的工具名称关联与协议字段清洗。
+	// ResolveFunctionNames correlates tool names across Gemini history and cleans protocol fields.
 	//
-	// 此处不执行严格的工具调用配对或出栈校验，仅通过 call_id 建立关联，
-	// 尽可能补全 function_result.name，并清除 function_call 中用于关联的临时 CallID。
-	// 对于无法建立关联的历史 Item，不在此阶段进行强制阻断。
+	// It does not enforce strict call/result pairing; instead it correlates items by call_id
+	// to populate function_result.name where possible and clears the temporary CallID on
+	// function_call items. Unmatched historical items are not blocked at this stage.
 	//
-	// 本方法仅负责历史上下文的协议输出保证，不参与混合工具调用的状态恢复。
-	// Local + Remote 混合调用的合并与续接依赖 Gateway 保存的 ToolCache，
-	// 不依赖此处的 Name、CallID 等临时关联锚点。
-	//
-	// 两者职责独立，避免历史上下文清洗影响工具调用的实际业务调度。
+	// This method only ensures valid historical protocol output and is independent of
+	// mixed local+remote tool continuation, which relies on the gateway's ToolCache.
 	callMapping := make(map[string]*string)
 	resultIndexes := make([]int, 0)
 

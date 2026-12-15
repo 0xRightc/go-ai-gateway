@@ -75,7 +75,7 @@ type OpenAIRespDTO struct {
 
 	ToolChoice string `json:"tool_choice"`
 
-	// 暂不主动设置，nil 时不发送该字段，使用 OpenAI 默认的并行工具调用行为。
+	// Left unset by default; omitted when nil to use OpenAI's default parallel tool call behavior.
 	ParallelToolCalls *bool `json:"parallel_tool_calls,omitzero"`
 
 	/*	Deprecated by OpenAI, retained as overflow fallback
