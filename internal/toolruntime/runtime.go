@@ -103,16 +103,18 @@ func NewToolsCore(
 }
 
 func (t *ToolsCore) buildNativeTool() error {
-	// Claude 原生 Server Tools 不开放。
-	// 当前 Gateway 以 OpenAI Responses 为统一协议，不维护 Claude 原生
-	// Content Blocks 的完整历史状态。
+	// Claude native server tools are intentionally disabled.
+	// The gateway uses OpenAI Responses as its unified protocol and does not maintain
+	// full native Claude content block history.
 	//
-	// Claude Server Tools 可能包含目标协议无法承载的原生执行状态。
-	// Web Search 抓包实测表明，丢弃或修改相关工具结果可能导致历史
-	// 回答语义异常，甚至触发 Thinking Block 一致性校验错误。
+	// Claude server tools may carry native execution state that cannot be represented
+	// in the target protocol. Packet captures of web search showed that dropping or
+	// altering those tool results can corrupt historical semantics or trigger
+	// thinking-block consistency validation errors.
 	//
-	// 在当前架构约束下，不保证 Claude 原生 Server Tools 的无损往返，
-	// 因此不予注册。普通 Function Tools 不受此限制。
+	// Under the current architecture, lossless round-tripping for Claude native
+	// server tools is not guaranteed, so they are not registered. Standard function
+	// tools are unaffected.
 	var embedTools map[provider.Name][]map[string]jsontext.Value
 	if err := json.Unmarshal(nativetools.NativeEmbedTools, &embedTools); err != nil {
 		return fmt.Errorf("native tool unmarshal failed %w", err)
@@ -221,7 +223,7 @@ func (t *ToolsCore) registerLocalFunc(Prototypes iter.Seq[LocalTool]) error {
 		name := tool.ToolName()
 
 		if _, exists := t.toolRegistry[name]; exists {
-			return fmt.Errorf("LocalTool 重复注册: %s", name)
+			return fmt.Errorf("duplicate LocalTool registration: %s", name)
 		}
 
 		t.toolRegistry[name] = tool
@@ -238,18 +240,16 @@ func (t *ToolsCore) ExecuteFunc(
 	ctx context.Context,
 	webuiHeader frontend.HeadersMeta) {
 	/*
-			ExecuteFunc 用于旧版内部工具编排链路，负责批量执行
-			ToolCallState 中收集的本地工具，并回填执行结果。
+		ExecuteFunc serves the legacy internal tool orchestration path, executing
+		local tools collected in ToolCallState in batch and writing back results.
 
-			ResultJSON 保存原始 JSON Value，不限定具体 JSON 类型。
-			执行失败时，将错误信息构建为 JSON Object 后同样写入 ResultJSON。
+		ResultJSON stores a raw JSON value (any valid JSON type). On failure,
+		a structured error JSON object is written to ResultJSON.
 
-			本方法不负责 Provider 协议层的工具结果包装，
-			也不对执行结果进行二次 JSON 序列化。
-
-			正确：{"key":"value"}
-			错误："{\"key\":\"value\"}"
-		    字符串化及协议相关的结果包装由调用方负责。
+		This method does not wrap results for provider protocols or double-serialize JSON:
+		  Correct:   {"key":"value"}
+		  Incorrect: "{\"key\":\"value\"}"
+		Callers are responsible for stringification and protocol-specific wrapping.
 	*/
 
 	deps := t.buildNewDeps(ctx, webuiHeader)
@@ -258,7 +258,7 @@ func (t *ToolsCore) ExecuteFunc(
 		toolDef, ok := t.toolRegistry[tool.Name]
 		if !ok {
 			slog.Error(
-				"非法 Local Tool",
+				"invalid local tool",
 				"tool", tool.Name,
 			)
 			state.Local[i].ResultJSON = buildErrorDesc(tool.Name, NotFound)
@@ -269,7 +269,7 @@ func (t *ToolsCore) ExecuteFunc(
 
 		if err := json.Unmarshal(tool.ArgsJSON, toolValue); err != nil {
 			slog.Error(
-				"Local Tool 参数反序列化失败",
+				"failed to unmarshal local tool arguments",
 				"tool", tool.Name,
 				"call_id", tool.CallID,
 				"err", err,
@@ -282,7 +282,7 @@ func (t *ToolsCore) ExecuteFunc(
 		toolSchema, ok := toolValue.(LocalTool)
 		if !ok {
 			slog.Error(
-				"非法 Local Tool 反射类型",
+				"invalid local tool reflection type",
 				"tool", tool.Name,
 			)
 			state.Local[i].ResultJSON = buildErrorDesc(tool.Name, ExecutionFailed, "Internal tool error: tool interface mismatch")
@@ -292,7 +292,7 @@ func (t *ToolsCore) ExecuteFunc(
 		result, err := toolSchema.Execute(&deps)
 		if err != nil {
 			slog.Error(
-				"Local Tool 执行失败",
+				"local tool execution failed",
 				"tool", tool.Name,
 				"call_id", tool.CallID,
 				"err", err,

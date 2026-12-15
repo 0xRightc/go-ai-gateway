@@ -11,25 +11,25 @@ import (
 )
 
 /*
-		ExecuteTool 是独立于协议的单次工具执行单元。
+ExecuteTool is a protocol-agnostic single-tool execution unit.
 
-		负责工具查找、实例化、参数反序列化、
-		请求级依赖注入及工具业务执行。
+It handles tool lookup, instantiation, argument unmarshaling,
+request-scoped dependency injection, and tool execution.
 
-		工具执行结果为原始 JSON Value，不限定具体 JSON 类型，
-		不进行字符串化或二次 JSON 序列化。
+The returned result is a raw JSON value (any valid JSON type)
+without stringification or double JSON serialization.
 
-		本方法不负责工具调用编排、协议响应包装及结果聚合。
-		调用方应根据目标协议处理执行结果与错误。
+This method does not handle tool orchestration, protocol response
+wrapping, or result aggregation. Callers are responsible for
+stringification and protocol-specific wrapping:
+  Correct:   {"key":"value"}
+  Incorrect: "{\"key\":\"value\"}"
 
-	    字符串化及协议相关的结果包装由调用方负责。
-	    正确：{"key":"value"}
-		错误："{\"key\":\"value\"}"
-
-        无论工具执行成功或失败，均返回可供 Model 消费的 JSON Value。
-        执行失败时，JSON Value 为结构化错误描述，同时返回非 nil error。
-        调用方不得仅因 error 非 nil 而丢弃 JSON Value。
-        error 用于调用方判断执行状态、记录日志及处理协议相关行为。
+Whether execution succeeds or fails, a model-consumable JSON value is
+returned. On failure, the JSON value contains a structured error
+payload alongside a non-nil error. Callers must not discard the JSON
+value solely because err != nil; the error is used for status checks,
+logging, and protocol-level handling.
 */
 
 func (t *ToolsCore) ExecuteTool(

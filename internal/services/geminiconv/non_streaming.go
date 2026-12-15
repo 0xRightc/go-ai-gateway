@@ -62,9 +62,8 @@ type ContentItem struct {
 
 type SnapContentItem ContentItem
 
-// Gemini docs验证当前协议版本仅观察到，
-// response响应，steps下的item内部的content array
-// 当前仅有Text 类型, 此处保留扩展性
+// Per Gemini docs and observed responses, step content arrays currently contain
+// only text items; structured as a switch to preserve extensibility.
 
 func (c *ContentItem) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	if err := json.UnmarshalDecode(dec, (*SnapContentItem)(c)); err != nil {
@@ -112,8 +111,8 @@ func (step *GeminiStep) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	}
 
 	switch step.Type {
-	// 需要跳过的thinking block,目前经过观察Gemini仅在原生工具call下返回一个对应call的思维加密
-	// Result未见加密，此为个人观察,不代表Gemini协议是该行为,不代表未来也不会出现变体
+	// Skip native search steps; observed captures only include encrypted thoughts on
+	// native tool calls (not results), though future protocol variants may differ.
 	case "google_search_call", "google_search_result":
 		step.IsSkip = true
 
@@ -179,17 +178,16 @@ func (step *GeminiStep) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 
 	case "thought":
 		step.IsSkip = true
-		// 预留方案：借用 OpenAI Responses 的 reasoning.encrypted_content
-		// 作为 Gemini thought.signature 的不透明状态传输载体。
+		// Reserved approach: carry Gemini thought.signature inside OpenAI Responses
+		// reasoning.encrypted_content as an opaque transport container.
 		//
-		// 此方案仅用于尝试通过 OpenWebUI 保存并回传 Gemini 推理签名，
-		// 不代表两种字段在协议语义上等价，也不能直接跨 Provider 使用。
+		// This is solely for attempting to preserve Gemini thought signatures across
+		// OpenWebUI round-trips; the fields are not semantically equivalent and cannot
+		// be reused across providers.
 		//
-		// 当前实测 OpenWebUI 不会在后续请求中回传 reasoning Item，
-		// 因此暂不启用，统一跳过 Gemini thought。
-		//
-		// 未来若客户端支持完整回传，需增加 Provider 标识、
-		// 签名恢复与隔离校验后，才能考虑启用。
+		// Because OpenWebUI does not currently round-trip reasoning items on follow-up
+		// requests, Gemini thought steps are skipped for now. Revisit only once clients
+		// support full round-tripping with provider tagging and isolation validation.
 
 		//step.Type = "reasoning"
 		//
@@ -222,7 +220,7 @@ func (step *GeminiStep) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		//step.Extra = stepBytes
 
 	default:
-		slog.Error("Gemini 未定义类型穿透", "type", step.Type)
+		slog.Error("undefined Gemini step type encountered", "type", step.Type)
 		return fmt.Errorf("unknown step type %s", step.Type)
 	}
 

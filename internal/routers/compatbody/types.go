@@ -83,8 +83,8 @@ func NewCompatRequestFactory[T any, P interface {
 }
 
 type CompatRequestDto struct {
-	// Grok在有状态下 instructions 禁止再次上传,否则会400
-	// 这与OpenAI 有根本性差异
+	// Grok rejects re-sending instructions on stateful requests with HTTP 400,
+	// which differs fundamentally from OpenAI.
 	Instructions string                      `json:"instructions,omitzero"`
 	Stream       bool                        `json:"stream"`
 	Model        string                      `json:"model"`
@@ -94,7 +94,7 @@ type CompatRequestDto struct {
 	ToolChoice string          `json:"tool_choice"`
 	Reasoning  ReasoningConfig `json:"reasoning,omitzero"`
 
-	// 不主动设置，nil 时不发送该字段，默认的并行工具调用行为。
+	// Left unset by default; omitted when nil to use the provider's default parallel tool call behavior.
 	ParallelToolCalls *bool `json:"parallel_tool_calls,omitzero"`
 }
 
@@ -109,7 +109,7 @@ type XaiRequestDto struct {
 	RespID *string `json:"previous_response_id,omitzero"`
 	Store  bool    `json:"store"`
 
-	// 粘性路由缓存,理论上粘性,实际受各种因素影响,但应保持开启为第一优先级
+	// Sticky routing cache key; best-effort in practice depending on upstream factors, but kept enabled by default.
 	PromptCacheKey string `json:"prompt_cache_key"`
 }
 

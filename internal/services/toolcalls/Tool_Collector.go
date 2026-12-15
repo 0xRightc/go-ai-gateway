@@ -13,9 +13,8 @@ import (
 )
 
 type CollectTool struct {
-	// Index 为 SSE 事件 outputIndex 非自维护索引
-	// Gemini 以及 Claude 需伪造Fc_id (接入OpenWebui的情况下)
-	// fake 格式为 fc_ + call_id
+	// Index is the SSE event output_index rather than a locally maintained counter.
+	// Gemini and Claude synthesize FcID when integrated with OpenWebUI using the format "fc_" + call_id.
 	Index int
 
 	FcID   string
@@ -27,7 +26,7 @@ type CollectTool struct {
 }
 
 type ToolCallState struct {
-	// MessageID 为OpenWebui 带入得messageID
+	// MessageID is the message ID supplied by OpenWebUI.
 	MessageID     string
 	LocalFuncList []string
 	ExpiresAt     time.Time
@@ -70,9 +69,9 @@ func (t *ToolCallState) CollectAdd(eventMetaData sse.EventMetaData) (bool, error
 }
 
 func (t *ToolCallState) CollectDelta(eventMetaData sse.EventMetaData) (bool, error) {
-	// parseSSEFuncDelta 增量收集 Function Call 参数。
-	// OpenAI 的最终参数以done完整事件为准，此处不作为参数提取的权威来源。
-	// 保留增量收集机制，用于验证并复用 Gemini、Claude 等 Provider 的流式参数处理逻辑。
+	// CollectDelta incrementally accumulates function call arguments.
+	// For OpenAI, the final arguments in the done event are authoritative rather than these deltas.
+	// Incremental accumulation is retained to validate and reuse streaming argument handling across providers like Gemini and Claude.
 
 	delta, err := sse.ParseSSEEvent[schemas.ResponseFuncCallArgumentsDelta](eventMetaData.Data)
 	if err != nil {
@@ -94,7 +93,7 @@ func (t *ToolCallState) CollectDelta(eventMetaData sse.EventMetaData) (bool, err
 }
 
 func (t *ToolCallState) CollectArgumentsDone(eventMetaData sse.EventMetaData, provider provider.Name) (bool, error) {
-	// 本着既然收集不能浪费得原则，虽然大概率在openAI下，增量args永远用不上，但是这里防一手
+	// Fall back to accumulated delta arguments if the done event payload is invalid or missing.
 	doneDto, err := sse.ParseSSEEvent[schemas.ResponseFuncCallDone](eventMetaData.Data)
 	if err != nil {
 		return false, err

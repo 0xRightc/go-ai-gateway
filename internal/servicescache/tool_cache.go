@@ -24,7 +24,7 @@ func clearExpiredToolCache() {
 	toolCache.toolCache.Range(func(key, value any) bool {
 		state, ok := value.(toolcalls.ToolCallState)
 		if !ok {
-			slog.Error("toolCache 存入错误类型", "type", fmt.Sprintf("%T", value))
+			slog.Error("unexpected value type stored in toolCache", "type", fmt.Sprintf("%T", value))
 			toolCache.toolCache.Delete(key)
 			return true
 		}
@@ -65,7 +65,7 @@ func GetToolCache(parentID string) *toolcalls.ToolCallState {
 
 	state, ok := value.(toolcalls.ToolCallState)
 	if !ok {
-		slog.Error("toolCache 存入错误类型", "type", fmt.Sprintf("%T", value))
+		slog.Error("unexpected value type stored in toolCache", "type", fmt.Sprintf("%T", value))
 		return nil
 	}
 

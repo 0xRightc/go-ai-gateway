@@ -14,22 +14,23 @@ import (
 )
 
 /*
-本模块负责将 OpenAI Responses API 请求转换为 Claude Messages API 请求。
+This module converts OpenAI Responses API requests into Claude Messages API requests.
 
-以 OpenAI Responses 协议作为统一输入基准，在保留原始请求语义的基础上，
-尽可能实现异构协议能力的无损映射。
+Using the OpenAI Responses protocol as the unified input format, it maps
+heterogeneous provider capabilities as losslessly as possible while preserving
+original request semantics.
 
-主要职责：
-  1. 请求字段映射及中间态数据转换。
-  2. 消息内容归一化，包括文本、图片及文件等内容块。
-  3. Function Call、Function Call Output 与 Claude 工具协议的转换。
-  4. Reasoning Effort、Thinking 及相关生成参数的映射。
-  5. 通过双指针算法原地过滤无效消息，并聚合连续相同角色的消息。
-  6. 根据 Gateway 配置补充默认参数，并执行必要的参数覆盖策略。
-  7. 构建符合 Claude Messages API 协议的最终请求结构。
+Main responsibilities:
+  1. Field mapping and intermediate data transformation.
+  2. Content normalization for text, image, and document blocks.
+  3. Conversion between function_call / function_call_output and Claude tool blocks.
+  4. Mapping of reasoning effort, thinking, and related generation parameters.
+  5. In-place two-pointer filtering of skipped messages and coalescing of consecutive same-role messages.
+  6. Applying gateway default parameters and override policies.
+  7. Constructing the final Claude Messages API request payload.
 
-由于不同厂商在协议结构、状态管理及模型能力上存在客观差异，
-本模块不保证所有协议能力均可实现完全无损的异构转换。
+Because upstream providers differ in protocol structure, state management, and model
+capabilities, lossless cross-provider conversion is not guaranteed for every feature.
 */
 
 type DataType struct {
@@ -144,7 +145,7 @@ type ToolToClaude map[string]jsontext.Value
 type ContentItem struct {
 	Type string `json:"type"`
 
-	//Text 为Claude 字段,异构时承载纯text字段
+	// Text holds plain text content for Claude during heterogeneous conversion.
 	Text string `json:"text,omitzero"`
 
 	Extra jsontext.Value `json:",embed"`
@@ -166,7 +167,7 @@ func (c *ContentItem) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return mediaHelper(c)
 
 	case "reasoning_text":
-		// 仅允许解析，由外层 reasoning 分支覆盖。
+		// Allowed during decoding only; overwritten by the outer reasoning branch.
 		return nil
 
 	default:
@@ -230,55 +231,55 @@ func (item *InputItemToClaude) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 
 	case "reasoning":
 		/*
-					Claude Thinking Block 与 OpenAI Reasoning Item 的异构映射说明。
+			Mapping between Claude Thinking Blocks and OpenAI Reasoning Items:
 
-					一、协议结构差异
-					OpenAI 的单个 Reasoning Item 可以包含多个 summary 元素，
-					而 Claude 的单个 Thinking Block 使用 string 类型的 thinking 字段，
-					并持有独立的 signature。
+			1. Protocol Differences
+			   An OpenAI Reasoning Item can contain multiple summary entries, whereas a
+			   Claude Thinking Block uses a single string `thinking` field paired with
+			   an independent `signature`.
 
-					Gateway 在响应转换阶段保持 Thinking Block 与 Reasoning Item
-					一一对应，因此由 Gateway 转换产生的单个 Claude Reasoning Item，
-					其 summary 数量只可能为 0 或 1。
+			   Because the gateway maps Thinking Blocks and Reasoning Items 1:1 during
+			   response conversion, any gateway-produced Claude Reasoning Item has
+			   either 0 or 1 summary entry.
 
-					二、上游实际行为（2026-12-10，claude-haiku-5-5 抓包实测）
-					在 adaptive thinking + summarized 模式下进行工具调用续接测试：
+			2. Observed Upstream Behavior (2026-12-10, claude-haiku-5-5 packet capture)
+			   Tool-call continuation tests under adaptive thinking + summarized mode:
+			     1. Empty `thinking` string with original `signature`: succeeds.
+			     2. Modified `thinking` text with original `signature`: succeeds.
+			     3. Missing `thinking` field: HTTP 400 (Field required).
+			     4. Both `thinking` and `signature` empty: HTTP 400.
+			     5. Omitting the entire Thinking Block: succeeds.
 
-					1. thinking 为空字符串，signature 保持原样：请求成功。
-					2. thinking 修改为任意测试文本，signature 保持原样：请求成功。
-					3. thinking 字段完全缺失：HTTP 400，Field required。
-					4. thinking 与 signature 均为空字符串：HTTP 400。
-					5. 完全省略 Thinking Block：请求成功。
+			   In these tests, the `thinking` field had to be present, though the server
+			   did not enforce consistency between visible summary text and the original
+			   signature. Omitting the block succeeds but may degrade reasoning continuity.
 
-					上述实验表明，在本次测试场景中，thinking 字段必须存在，
-					但服务端未强制校验可见摘要文本与原始 signature 的一致性。
-					省略整个 Thinking Block 可以完成请求，但可能损失推理连续性。
+			3. Gateway Conversion Policy
+			   1. Skip the Reasoning Item when `encrypted_content` is empty to avoid
+			      submitting an invalid Thinking Block upstream.
+			   2. Restore summary[0].text into `thinking` when len(summary) == 1.
+			   3. Keep `thinking` as "" when len(summary) == 0 or > 1 without truncating
+			      or concatenating.
+			   4. Never tag `thinking` with omitempty or omitzero; it must serialize even
+			      when empty.
 
-					三、Gateway 转换策略
-					1. encrypted_content 为空时，跳过整个 Reasoning Item，
-					   避免向上游提交无效的 Thinking Block。
-					2. summary 数量恰好为 1 时，还原其 text 至 thinking。
-					3. summary 数量为 0 或大于 1 时，thinking 保持空字符串，
-					   不进行截取、拼接或其他缺乏协议语义依据的转换。
-					4. thinking 字段不得使用 omitempty 或 omitzero，
-					   即使为空字符串，也必须参与 JSON 序列化。
+			4. Scope & Boundaries
+			   The gateway guarantees mapping correctness only for Claude thinking data
+			   it generated within the same provider and tool-call turn, not across
+			   providers or models.
 
-					四、责任边界
-					Gateway 仅保证自身产生的 Claude Thinking 数据在同一 Provider、
-					同一工具调用轮次内的映射正确性，不保证跨 Provider 或跨模型
-					迁移后的推理状态兼容性。
+			   Having len(summary) == 1 does not prove the item originated from Claude,
+			   nor does a non-empty encrypted_content guarantee a valid Claude signature.
 
-					summary 数量为 1 不代表该 Reasoning Item 一定来源于 Claude，
-					encrypted_content 非空也不代表其内容一定是有效的 Claude signature。
+			   This implementation does not query a database to identify reasoning origin
+			   or store separate thinking state; it converts directly from the payload
+			   with necessary fallbacks.
 
-					当前实现不额外查询数据库识别推理状态来源，也不维护独立的
-					Thinking 状态存储，仅根据现有报文执行转换与必要的降级处理。
+			   The observed tolerance above reflects empirical testing on a specific model
+			   and API version and is not an official protocol guarantee.
 
-					以上容错行为来自特定模型及 API 实现的实际测试，
-					不代表官方协议承诺，也不保证未来版本维持相同行为。
-
-				    详细测试结果请见:
-			        https://github.com/0xRightc/llm-api-payloads/blob/main/claude/thinking_roundtrip_validation.md
+			   Detailed validation notes:
+			   https://github.com/0xRightc/llm-api-payloads/blob/main/claude/thinking_roundtrip_validation.md
 		*/
 		var reasoning struct {
 			Summary []struct {
@@ -472,20 +473,20 @@ type ClaudeRequestDto struct {
 
 	Tools []ToolToClaude `json:"tools"`
 
-	// 中间态，Responses接口input 请求字段
+	// Intermediate field holding OpenAI Responses `input`.
 	NativeInput []InputItemToClaude `json:"input,omitzero"`
 
 	Messages []InputItemToClaude `json:"messages"`
 
-	// 中间态 承载Responses接口effort响应字段
+	// Intermediate field holding OpenAI Responses `reasoning` config.
 	NativeReasoning *ResponsesReasoning `json:"reasoning,omitzero"`
 
-	// 自动断点缓存配置(5m,1h) 1.25x 2.25x
+	// Automatic cache breakpoint config (5m, 1h; 1.25x / 2.25x write pricing).
 	CacheControl CacheConfig `json:"cache_control,omitzero"`
 
-	// Claude Effort档位参数配置
+	// Claude effort gear output configuration.
 	OutputConfig ClaudeOutputConfig `json:"output_config,omitzero"`
-	// thinking 思维
+	// Claude thinking configuration.
 	ThinkingConfig ThinkingConfig `json:"thinking,omitzero"`
 
 	ToolChoice ToolConfig `json:"tool_choice"`

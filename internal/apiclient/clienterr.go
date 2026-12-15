@@ -21,18 +21,18 @@ func shouldRetryTransport(err error) bool {
 		return false
 	}
 
-	// 网络超时：连接、响应头等待等
+	// Network timeout (dial, response header wait, etc.)
 	netErr, ok := errors.AsType[net.Error](err)
 	if ok && netErr.Timeout() {
 		return true
 	}
 
-	// 临时 DNS 错误
+	// Temporary DNS error
 	if dnsErr, ok := errors.AsType[*net.DNSError](err); ok {
 		return dnsErr.IsTemporary
 	}
 
-	// TCP 连接被拒绝
+	// TCP connection refused
 	if errors.Is(err, syscall.ECONNREFUSED) {
 		return true
 	}

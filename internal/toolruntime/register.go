@@ -7,22 +7,23 @@ import (
 )
 
 /*
-本文件负责工具的静态收集与注册。
+This file handles static collection and registration of local tools.
 
-各工具通过自身文件中的 init() 调用 registerTool()，
-在 Go 包初始化阶段自动完成工具原型注册，无需维护集中式工具清单。
+Each tool calls registerTool() from its own init() function during Go package
+initialization, avoiding the need to maintain a centralized tool registry list.
 
-Go 保证当前包的所有包级变量初始化先于 init() 执行，
-因此 toolCollector 在各工具注册前必然已完成初始化。
+Go guarantees package-level variables are initialized before init() runs, so
+toolCollector is always ready before any tool registers itself.
 
-本阶段仅收集工具原型，不依赖任何运行时配置，
-不构建工具 Schema，也不执行具体工具业务。
+This stage only collects tool prototypes; it does not depend on runtime
+configuration, build tool schemas, or execute tool logic.
 
-Runtime 初始化时通过 getToolPrototypes() 获取全部工具原型，
-并根据运行时配置完成筛选、Schema 构建及工具装载。
+During runtime initialization, getToolPrototypes() returns all collected
+prototypes for filtering, schema generation, and loading according to runtime
+configuration.
 
-新增工具时，必须实现 LocalTool 接口，
-并在对应文件的 init() 中主动调用 registerTool()。
+To add a new tool, implement the LocalTool interface and call registerTool()
+from that file's init() function.
 */
 
 var toolCollector = make(map[string]LocalTool)

@@ -11,12 +11,11 @@ import (
 
 type LocalTool interface {
 	/*
-		Execute 返回工具执行结果的原始 JSON Value。
-		JSON 类型不限于 Object，也可以是 Array、String、
-		Number、Boolean 或 Null。
+		Execute returns the tool execution result as a raw JSON value.
+		The JSON value may be an Object, Array, String, Number, Boolean, or Null.
 
-		工具执行层不负责协议包装或二次 JSON 序列化。
-		调用方根据目标协议决定如何使用该结果。
+		The tool execution layer does not perform protocol wrapping or double JSON
+		serialization; callers decide how to consume the result per target protocol.
 	*/
 	MetaData() (map[string]jsontext.Value, error)
 	ToolName() string

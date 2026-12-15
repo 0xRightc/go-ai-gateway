@@ -48,7 +48,7 @@ func (c *CompatAdapter) parseCompleted(eventMeta sse.EventMetaData) error {
 }
 
 func (c *CompatAdapter) NormalizeResponse(line []byte) error {
-	// nonStream 不进行复杂任务调度
+	// Non-streaming mode does not handle complex task orchestration.
 	var baseResponse schemas.ResponseCompleted
 
 	if err := json.Unmarshal(line, &baseResponse.Response); err != nil {
@@ -58,7 +58,7 @@ func (c *CompatAdapter) NormalizeResponse(line []byte) error {
 	if slices.ContainsFunc(baseResponse.Response.Output, func(item schemas.OpenaiOutputItem) bool {
 		return item.Type == "function_call"
 	}) {
-		return fmt.Errorf("compatProvider nonStream 不承载tool执行,请切换模式后重试")
+		return fmt.Errorf("compat provider non-streaming mode does not support tool execution; please switch modes and retry")
 	}
 
 	c.CompletedDto = baseResponse

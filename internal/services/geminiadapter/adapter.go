@@ -73,17 +73,17 @@ func (g *GeminiAdapter) resolveCompleted(eventMetaData sse.EventMetaData) error 
 }
 
 func (g *GeminiAdapter) GetNextFuncReq() (schemas.Request, error) {
-	// 当前仅支持有状态的 Gemini 工具调用续接。
-	// 无状态续接需要保留并回传完整的模型输出及相关思考上下文，
-	// 而 OpenWebUI 当前提供的历史消息不足以无损重建 Gemini 原生交互状态。
+	// Only stateful Gemini tool-call continuation is currently supported.
+	// Stateless continuation requires preserving and replaying full model outputs and thinking context,
+	// whereas OpenWebUI's message history is insufficient to losslessly reconstruct native Gemini interaction state.
 	//
-	// 在前端具备完整的上下文回传能力，或 Gateway 实现独立的会话状态管理之前，
-	// 暂不开放无状态工具调用续接，以避免上下文丢失及协议一致性问题。
+	// Until frontends can round-trip full context or the gateway manages independent conversation state,
+	// stateless tool continuation remains disabled to prevent context loss and protocol mismatches.
 	if len(g.Local) == 0 {
 		return schemas.Request{}, fmt.Errorf(" Gemini unexpected empty local tool calls")
 	}
 	if g.CompletedDto.Response.RespID == "" {
-		return schemas.Request{}, fmt.Errorf("gateway Gemini tool调用不接受无状态请求,请更改模式后重试")
+		return schemas.Request{}, fmt.Errorf("gateway Gemini tool calls do not support stateless requests; please switch modes and retry")
 	}
 
 	g.appCtx.ToolCore.ExecuteFunc(
@@ -92,8 +92,8 @@ func (g *GeminiAdapter) GetNextFuncReq() (schemas.Request, error) {
 		g.dto.WebUIHeaders,
 	)
 
-	// Gemini Responses接口,并不要求func_call_output进行按序返回,靠callID锚定
-	// 此为作者个人乐趣
+	// Gemini Interactions API matches function_result items by call_id and does not require ordered results;
+	// sorting by output index here is purely for deterministic ordering.
 	resultSort := slices.SortedFunc(slices.Values(g.ToolCallState.Local), func(a, b toolcalls.CollectTool) int {
 		return cmp.Compare(a.Index, b.Index)
 	})
@@ -162,7 +162,7 @@ func (g *GeminiAdapter) GetHoldStatus() schemas.HoldStatus {
 }
 
 func (g *GeminiAdapter) NormalizeResponse(line []byte) error {
-	// nonStream 不进行复杂任务调度
+	// Non-streaming mode does not handle complex task orchestration.
 	var Completed schemas.ResponseCompleted
 
 	if err := json.Unmarshal(line, &Completed.Response); err != nil {
@@ -172,7 +172,7 @@ func (g *GeminiAdapter) NormalizeResponse(line []byte) error {
 	if slices.ContainsFunc(Completed.Response.Output, func(item schemas.OpenaiOutputItem) bool {
 		return item.Type == "function_call"
 	}) {
-		return fmt.Errorf(" Gemini nonStream 不承载tool执行,请切换模式后重试")
+		return fmt.Errorf("Gemini non-streaming mode does not support tool execution; please switch modes and retry")
 	}
 
 	g.CompletedDto = Completed
@@ -186,8 +186,8 @@ func (g *GeminiAdapter) NormalizeResponse(line []byte) error {
 }
 
 func (g *GeminiAdapter) InterceptEvent(line []byte) (bool, error) {
-	// 最终响应处置决策完成后，停止处理后续 SSE 事件。
-	// Completed 事件由 ChatFlow 在持久化及工具编排完成后统一发放。
+	// Stop processing subsequent SSE events once the final response disposition is decided.
+	// The completed event is emitted by ChatFlow after persistence and tool orchestration finish.
 	if g.HoldData.Mode != schemas.HoldPending {
 		return true, nil
 	}

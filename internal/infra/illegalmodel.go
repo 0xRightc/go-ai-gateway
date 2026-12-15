@@ -11,7 +11,7 @@ func VerifyIllegalModel(
 	model string,
 	ProviderMap configstore.ProviderConfig,
 ) error {
-	// 若未配置models 过滤正则得情况下,此处与models过滤皆为全量释放
+	// If no model filter regexes are configured, all models are allowed.
 	if model == "" {
 		return fmt.Errorf("model cannot be empty")
 	}
@@ -26,7 +26,7 @@ func VerifyIllegalModel(
 	})
 
 	if !isAllowed {
-		return fmt.Errorf("model %s 不在 Gateway 白名单中", model)
+		return fmt.Errorf("model %s is not in the gateway allowlist", model)
 	}
 
 	return nil

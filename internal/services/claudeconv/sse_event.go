@@ -303,7 +303,7 @@ type ContentBlockToolUse struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
 
-		// 无参tool 只有start 事件有一个object
+		// Parameterless tools carry an empty object only in the start event.
 		Input jsontext.Value `json:"input"`
 	} `json:"content_block"`
 }
@@ -812,8 +812,8 @@ type MessageDelta struct {
 	Usage jsontext.Value `json:"usage"`
 }
 
-// ToOpenaiCompleted.ClaudeUsage 流式与非流式响应共用 ClaudeUsage，
-// 通过 MarshalJSONTo 统一完成 Usage 到 OpenAI Responses 协议的映射。
+// ToOpenaiCompleted shares ClaudeUsage across streaming and non-streaming responses,
+// mapping Claude usage to OpenAI Responses format via MarshalJSONTo.
 
 type ToOpenaiCompleted struct {
 	ID                string         `json:"id"`
@@ -823,42 +823,41 @@ type ToOpenaiCompleted struct {
 	Status            string         `json:"status"`
 	IncompleteDetails jsontext.Value `json:"incomplete_details"`
 
-	// TODO: Responses 最终 Output 快照的完整性及 SDK 兼容性处理。
+	// TODO: Final Responses output snapshot completeness and SDK compatibility.
 	//
-	// 当前不聚合完整 Output，利用 JSON v2 默认行为将 nil slice
-	// 序列化为 []，避免客户端因字段缺失而发生异常。
+	// We currently do not aggregate the full output array and rely on JSON v2's
+	// default behavior to serialize a nil slice as [], avoiding client crashes
+	// caused by a missing `output` field.
 	//
-	// LibreChat 实测（2026-12-13）：
-	//   - output: []      正常，文本及工具调用均可完整消费。
-	//   - output 缺失     报错：Cannot read properties of undefined (reading 'map')。
-	//   - output: null    尚未测试。
+	// LibreChat test results (2026-12-13):
+	//   - output: []      works; both text and tool calls are consumed properly.
+	//   - output omitted  error: Cannot read properties of undefined (reading 'map').
+	//   - output: null    not yet tested.
 	//
-	// 新版 OpenAI SDK 可能存在以下处理策略（待版本确认及回归验证）：
-	//   - 缺失或 null：根据此前的流式事件重建 Output。
-	//   - 非 null 数组（包括 []）：作为最终 Output 快照处理。
+	// Newer OpenAI SDK versions may behave as follows (pending version verification):
+	//   - omitted or null: reconstruct Output from preceding streaming events.
+	//   - non-null array (including []): treat as the authoritative final snapshot.
 	//
-	// SDK 的最终快照处理与客户端 UI 渲染属于不同层级，
-	// 需警惕最终快照覆盖已聚合内容，导致文本或工具调用丢失。
+	// SDK snapshot reconstruction and client UI rendering operate at different layers;
+	// watch out for final snapshots overwriting already-accumulated text or tool calls.
 	//
-	// 若未来出现兼容性问题，可考虑以下两种方案：
-	//   1. 省略 Output 或传递 null，交由支持该机制的 SDK 重建。
-	//   2. Gateway 收集 response.output_item.done 中的完整 Item，
-	//      按 output_index 排列并构建最终 Output 快照。
+	// If compatibility issues arise in the future, consider two options:
+	//   1. Omit Output or send null so compatible SDKs reconstruct it.
+	//   2. Collect completed items from response.output_item.done ordered by
+	//      output_index to build a full final Output snapshot.
 	//
-	// 当前保持空数组策略，不提前引入额外的状态聚合成本。
+	// Keep the empty-array strategy for now to avoid premature state aggregation overhead.
 	//
-	// 历史兼容性问题：
-	// 此前 OpenWebUI 曾出现流式文本正常显示，但在接收后续 Done
-	// 事件后，已显示内容被空文本覆盖的“幽灵 UI”现象。
+	// Historical compatibility note:
+	// OpenWebUI previously exhibited a "ghost UI" bug where streamed text rendered
+	// normally but was overwritten with empty text upon receiving a subsequent done event.
+	// That issue stemmed from OpenWebUI's own state update logic rather than the OpenAI
+	// SDK's Output reconstruction, though both share the same root cause: mismatches
+	// between incremental deltas and final snapshots when consumers treat the final
+	// snapshot as authoritative.
 	//
-	// 该问题发生于 OpenWebUI 自身实现的协议消费及状态更新逻辑，
-	// 而非 OpenAI SDK 的 Output 重建机制。
-	//
-	// 两者本质上属于同一类问题：增量数据与最终快照不一致，
-	// 消费端可能将最终快照视为权威数据，覆盖此前已聚合的内容。
-	//
-	// 因此需同时关注 SDK 的响应重建机制与客户端自身的状态更新策略，
-	// 不应将某个客户端的兼容行为视为协议层面的通用保证。
+	// Monitor both SDK reconstruction and client state update policies; do not assume
+	// a single client's behavior represents a universal protocol guarantee.
 	Output []schemas.OpenaiOutputItem `json:"output"`
 	Usage  ClaudeUsage                `json:"usage"`
 }

@@ -6,26 +6,24 @@ import (
 	"slices"
 )
 
-// 该函数为作者花活
-// ResolveOpenaiMixedTools 尝试根据缓存的 output_index，
-// 重建 Local 与 Remote 工具调用的原始相对顺序。
+// Experimental implementation kept for reference only; do not use in production.
+// ResolveOpenaiMixedTools below attempts to reconstruct the original relative order
+// of local and remote tool calls based on cached output_index values.
 //
-// 研究性实现，非生产逻辑，请勿直接复用。
+// Core idea:
+// 1. Merge and sort local and remote tool calls.
+// 2. Use existing remote calls as anchors to locate relative positions for local calls.
+// 3. Compute insertion offsets on both sides to approximate the original order.
 //
-// 核心思路：
-// 1. 合并并排序 Local、Remote 工具调用。
-// 2. 以已有 Remote 调用为锚点，定位 Local 的相对位置。
-// 3. 通过左右偏移计算插入位置，尝试恢复原始调用顺序。
+// Known issues:
+// - output_index and input slice indices belong to different coordinate systems.
+// - Inserting elements shifts the actual indices of subsequent elements.
+// - Computed target positions can fall outside valid slice insertion bounds.
+// - Some original position information is lost, so full ordering cannot be guaranteed.
 //
-// 已知问题：
-// - output_index 与 input 索引属于不同坐标系。
-// - 插入操作会改变后续元素的实际索引。
-// - 目标位置可能超出当前 Slice 的合法插入范围。
-// - 部分原始位置信息丢失，无法保证完整顺序可恢复。
-//
-// 实际业务只需保证工具调用与结果正确关联，并满足协议的顺序约束，
-// 不必严格复刻 Provider 的原始输出顺序。
-// 不要直接抄去用,属于坟头蹦迪
+// In practice, tool calls and results only need to be properly paired while satisfying
+// protocol ordering constraints; reproducing the provider's exact output order is unnecessary.
+// Do not copy this commented implementation into production code.
 
 /*func ResolveOpenaiMixedTools(input []map[string]any, parentID string, hasRespID bool) ([]map[string]any, error) {
 	beforeCache := servicescache.GetToolCache(parentID)

@@ -75,7 +75,7 @@ func getLastRespId(
 
 	result, err := db.GetLatestChatRecord(webuiCtx, ctx)
 	if err != nil {
-		slog.Error("GetLatestChatRecord 查询数据库出现错误", "err", err)
+		slog.Error("GetLatestChatRecord database query failed", "err", err)
 		return nil, statelessSafeCleaning(input)
 	}
 

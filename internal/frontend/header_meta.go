@@ -28,21 +28,21 @@ import (
 //UserRole string    LIBRECHAT_USER_ROLE
 //ChatID   string    LIBRECHAT_BODY_CONVERSATIONID
 //
-//IsTask bool        需抓包验证
+//IsTask bool        requires packet capture verification
 //
 //MessageID string    LIBRECHAT_BODY_MESSAGEID
 //ParentID  string    LIBRECHAT_BODY_PARENTMESSAGEID
 
 var errText = map[configstore.FrontEndName]string{
 	configstore.OpenWebui: `                
-                "OpenWebUI 请求头缺失关键字段，请检查以下配置："
-                "1. Docker Compose：ENABLE_FORWARD_USER_INFO_HEADERS=true"
-                "2. OpenWebUI 自定义转发请求头："
+                "OpenWebUI request headers are missing required fields. Please check the following settings:"
+                "1. Docker Compose: ENABLE_FORWARD_USER_INFO_HEADERS=true"
+                "2. OpenWebUI custom forwarded headers:"
                 "   X-OpenWebUI-Task: {{TASK}}"
                 "   X-OpenWebUI-Message-Id: {{MESSAGE_ID}}"
                 "   X-OpenWebUI-Parent-Message-Id: {{USER_MESSAGE_PARENT_ID}}"`,
 
-	configstore.LibreChat: "占位",
+	configstore.LibreChat: "LibreChat request headers are missing required fields",
 }
 
 type HeadersMeta struct {
@@ -78,7 +78,7 @@ func BuildOpenWebuiMeta(header http.Header) HeadersMeta {
 }
 
 func BuildLibreChatMeta(header http.Header) HeadersMeta {
-	// LibreChat 未彻底研究，此处仅起到占位得作用
+	// LibreChat integration is not yet fully investigated; this serves as a placeholder.
 	isTask := header.Get("X-Gateway-Task") != ""
 	return HeadersMeta{
 		FrontEnd:  configstore.LibreChat,

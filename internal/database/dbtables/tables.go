@@ -36,7 +36,7 @@ type ChatRecord struct {
 	TotalTokens int64         `gorm:"column:total_tokens"`
 
 	Parameters map[string]any `gorm:"column:parameters;serializer:json"`
-	// Parameters 存储不同 Provider 的会话续接状态，序列化为 JSON。
+	// Parameters stores provider-specific conversation continuation state serialized as JSON.
 	//
 	// OpenAI:
 	//   {"resp_id": "resp_xxx"}
@@ -44,10 +44,10 @@ type ChatRecord struct {
 	// Gemini:
 	//   {"interaction_id": "xxx"}
 	//
-	// 注意：
-	//   1. Key 属于数据库存储协议，修改时必须同步更新读写逻辑。
-	//   2. 读取 map[string]any 时需要进行类型断言。
-	//   3. 不同 Provider 的状态字段不可混用。
+	// Notes:
+	//   1. Keys are part of the database storage contract; update both read and write logic together when changing them.
+	//   2. Type assertions are required when reading from map[string]any.
+	//   3. Do not mix state fields across different providers.
 }
 
 func (*ChatRecord) TableName() string {

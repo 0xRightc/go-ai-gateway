@@ -64,7 +64,7 @@ type ClaudeToolUse struct {
 	Name   string         `json:"name"`
 	Input  jsontext.Value `json:"input"`
 
-	// Responses 协议无对应字段,且该字段在Claude request 回传中可被丢弃
+	// No equivalent field in OpenAI Responses; safe to omit in Claude request round-trips.
 	//Caller jsontext.Value `json:"caller"`
 }
 
@@ -113,7 +113,7 @@ type ClaudeTextToMessage struct {
 	Content []MessageContent `json:"content"`
 	Id      string           `json:"id"`
 
-	// 省略phase,于sse事件中实际考察后在sse中进行映射
+	// Phase is omitted here and evaluated separately for SSE event mapping.
 	//Phase   string           `json:"phase"`
 	Role   string `json:"role"`
 	Status string `json:"status"`

@@ -46,6 +46,8 @@ librechat.yaml
 *.sqlite3-wal
 
 # ==================== Logs / Runtime ====================
+data/
+runtime_config/
 logs/
 tmp/
 temp/

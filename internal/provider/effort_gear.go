@@ -63,8 +63,8 @@ func unmarshalGear[T ~string](
 	}
 
 	gear := T(strings.TrimSpace(strings.ToLower(gearString)))
-	// Gateway 策略：将空字符串和 none 归一化为零值，
-	// 配合 omitzero 省略字段，由上游模型决定默认配置。
+	// Gateway policy: normalize empty string and "none" to the zero value so
+	// omitzero drops the field and lets the upstream model use its default.
 	if gear == "" || gear == "none" {
 		*target = ""
 		return nil

@@ -83,7 +83,7 @@ func (m *GeminiStreamConverter) Translate(line []byte) ([]byte, bool, error) {
 			return m.CompletedEvent, true, nil
 		}
 
-		return nil, false, fmt.Errorf("SSE事件混乱,Completed后出现非Done事件, %s", string(after))
+		return nil, false, fmt.Errorf("unexpected SSE event after completed (expected [DONE]): %s", string(after))
 	}
 
 	routeData, err := sse.ParseSSEEvent[dataRoute](line)
@@ -106,40 +106,31 @@ func (m *GeminiStreamConverter) Translate(line []byte) ([]byte, bool, error) {
 
 	case "step.start":
 		/*
-				Gemini Interactions SSE Function Call 参数传输机制：
+			Gemini Interactions SSE function_call argument streaming behavior:
 
-				1. step.start
-				   arguments 为 JSON Object，实测初始值为 {}。
+			1. step.start:
+			   `arguments` is a JSON object (observed initial value: {}).
 
-				2. step.delta / arguments_delta
-				   arguments 为 JSON String，承载参数 JSON 的文本片段。
-				   客户端需要自行收集增量并重建完整参数。
-				   不保证单次 delta 包含完整的 JSON 对象。
+			2. step.delta / arguments_delta:
+			   `arguments` is a JSON string carrying partial JSON text chunks.
+			   The client must accumulate deltas to reconstruct the complete arguments;
+			   a single delta is not guaranteed to be a complete JSON object.
 
-				3. step.stop
-				   不提供完整的 arguments 快照，依赖客户端自行恢复参数。
+			3. step.stop:
+			   Does not provide a final arguments snapshot; the client must assemble it.
 
-				特殊边界：
-				无参工具调用可能仅产生 step.start 和 step.stop，
-				期间不发送任何 arguments_delta 事件。
-				若仅依赖增量 Buffer，最终将得到空字符串，而非合法的空 JSON 对象 {}。
+			Edge case (parameterless tool calls):
+			A zero-argument tool call may emit only step.start (with arguments: {}) and
+			step.stop without any arguments_delta events. Relying solely on the delta
+			buffer would yield an empty string instead of a valid empty JSON object {}.
 
-				因此必须分别保留初始参数对象与增量参数文本：
-				- 存在有效增量时，使用增量组装后的参数。
-				- 不存在增量时，使用 step.start 提供的初始参数。
+			Therefore, initial arguments and delta chunks must be tracked separately:
+			- Use accumulated deltas when non-empty.
+			- Fall back to the initial arguments from step.start when no deltas arrive.
+			- Never concatenate the initial object with delta chunks directly.
 
-				禁止直接将初始对象与增量文本拼接，否则将产生非法 JSON。
-
-				该差异属于 Gemini 原生协议行为，应在 Converter 层完成归一化，
-				不得将 Provider 特有的参数处理逻辑泄漏至公共 ToolCollector 或 ToolCore。
-
-			    经 Gemini 官方 API 实测，无参 Function Call 在 step.start 中
-			    返回 arguments: {}，随后直接进入 step.stop，不产生 arguments_delta。
-
-			    因此不能将参数增量事件视为必然存在。
-			    初始参数与增量参数必须独立保存，在 step.stop 阶段完成最终参数归一化。
-
-				（Why, Gemini? Why?）
+			This provider-specific behavior is normalized here in the converter layer so
+			it does not leak into shared ToolCollector or ToolCore logic.
 		*/
 		startData, err := sse.ParseSSEEvent[StartRoute](routeData.Extra)
 		if err != nil {
@@ -147,7 +138,7 @@ func (m *GeminiStreamConverter) Translate(line []byte) ([]byte, bool, error) {
 		}
 
 		switch startData.Step.Type {
-		// thinking block 在未找到不依赖openWebui且找到合适得存储方案时,暂不处理
+		// Skip native Google Search steps and record their indices in allowLoss so their step.stop events are ignored.
 		case "google_search_call", "google_search_result":
 			m.allowLoss[startData.Index] = struct{}{}
 			return nil, false, nil
@@ -170,7 +161,7 @@ func (m *GeminiStreamConverter) Translate(line []byte) ([]byte, bool, error) {
 			return GeminiThought{RsID: rsID, Index: nextIndex}.GeminiTo()
 
 		case "model_output":
-			// 所有Provider 理论上不可能发生重复Index的情况
+			// Providers should never reuse an active step index.
 			if _, exists := m.state[startData.Index]; exists {
 				return nil, false, fmt.Errorf(
 					"duplicate step index: %d", startData.Index)
@@ -184,8 +175,8 @@ func (m *GeminiStreamConverter) Translate(line []byte) ([]byte, bool, error) {
 
 			return GeminiTextStart{Index: nextIndex, MsgID: msgID}.GeminiTo()
 
-		//	Gemini func_call 总是以step.delta单事件完整返回arguments,但是Gemini不保证行为一定如此
-		//  此非默认行为,应以增量为核心,而非默认返回全量
+		// Gemini often delivers full function_call arguments in a single step.delta event,
+		// but this is not guaranteed; treat arguments as incremental deltas by default.
 		case "function_call":
 			if _, exists := m.state[startData.Index]; exists {
 				return nil, false, fmt.Errorf(
@@ -268,11 +259,11 @@ func (m *GeminiStreamConverter) Translate(line []byte) ([]byte, bool, error) {
 			}
 			state, ok := m.state[deltaData.Index]
 			if !ok {
-				return nil, false, fmt.Errorf("index: %d, 增量state无记录", deltaData.Index)
+				return nil, false, fmt.Errorf("index %d: missing incremental state", deltaData.Index)
 			}
 			if state.EventType != ItemText {
 				return nil, false, fmt.Errorf(
-					"index: %d, func state 收到 text delta", deltaData.Index,
+					"index %d: received text delta for non-text state", deltaData.Index,
 				)
 			}
 
@@ -291,10 +282,10 @@ func (m *GeminiStreamConverter) Translate(line []byte) ([]byte, bool, error) {
 			}
 			state, ok := m.state[deltaData.Index]
 			if !ok {
-				return nil, false, fmt.Errorf("index: %d, 增量state无记录", deltaData.Index)
+				return nil, false, fmt.Errorf("index %d: missing incremental state", deltaData.Index)
 			}
 			if state.EventType != ItemFunc {
-				return nil, false, fmt.Errorf("index 标记与实际承载类型不同,非func")
+				return nil, false, fmt.Errorf("state type mismatch for delta index: expected function_call")
 			}
 
 			funcData.ItemID = state.ItemID
@@ -326,7 +317,7 @@ func (m *GeminiStreamConverter) Translate(line []byte) ([]byte, bool, error) {
 			}
 
 			return nil, false, fmt.Errorf(
-				"stop event 出现悬空Index：%d", stopIndex.Index,
+				"stop event received for unknown index: %d", stopIndex.Index,
 			)
 		}
 
