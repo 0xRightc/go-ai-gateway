@@ -12,7 +12,7 @@ endpoints:
     # ==================================================
     - name: GatewayTemplate
       apiKey: unused
-      # 可以将URL编码在此处，也可以配置于env中 ${GATEWAY_OPENAI_URL}
+      # Can be hardcoded here or injected via environment variable, e.g. ${GATEWAY_OPENAI_URL}
       baseURL: http://127.0.0.1:1/v1
 
       models:
@@ -20,20 +20,18 @@ endpoints:
           - Template
         fetch: false
 
-      # 添加或覆盖模型请求参数，支持标量、数组及嵌套对象。
-      # 支持 string、number、boolean、array、object（可嵌套）。
+      # Add or override model request parameters (scalars, arrays, and nested objects).
+      # Supports string, number, boolean, array, and object (nestable).
       addParams: &commonAddParams
         useResponsesApi: true
 
-      # 请求参数过滤名单，接受字符串数组。
-      # 移除指定参数，空数组表示不主动过滤任何参数。
-      # 此处不负责定义参数值，也不会主动启用参数。
-      # stop: string / []string，遇到指定字符串时停止生成
-      # user: string，标识终端用户
-      # frequency_penalty: float，根据 Token 出现频率施加惩罚
-      # presence_penalty: float，根据 Token 是否出现过施加惩罚
-      # 请求参数过滤名单，接受字符串数组。
-      # 同时过滤参数面板中对应的控件（v0.8.9 源码已确认）。
+      # Parameter drop list (array of strings) to strip from requests and hide in the UI panel
+      # (confirmed in LibreChat v0.8.9 source). An empty list drops nothing.
+      # Common examples:
+      #   stop: string / []string - stop generation on matching sequences
+      #   user: string - end-user identifier
+      #   frequency_penalty: float - penalize tokens by frequency
+      #   presence_penalty: float - penalize tokens by prior appearance
       dropParams: [ ]
 
       customParams: &commonCustomParams
@@ -43,38 +41,38 @@ endpoints:
         # Reasoning Configuration
         # ==================================================
         reasoningFormat: reasoning_object
-        # 启用当前工具调用轮次的推理内容回传。
-        # LibreChat v0.8.9 实测仅配置 reasoningKey 即可回传
-        # Responses API Reasoning Item，包括 encrypted_content。
-        # 为避免依赖未明确记录的实现行为，仍按照官方文档
-        # 显式启用 includeReasoningContent。
+        # Enable reasoning content round-tripping within the current tool-call turn.
+        # In LibreChat v0.8.9 testing, setting reasoningKey alone already replays
+        # Responses API Reasoning Items (including encrypted_content), but we also
+        # set includeReasoningContent explicitly per official docs to avoid relying
+        # on undocumented behavior.
         #
-        # Gateway 同时支持有状态和无状态协议转换，
-        # 推理数据是否使用及如何转换，由 Provider Adapter 决定。
+        # The gateway supports both stateful and stateless conversion; each provider
+        # adapter decides whether and how reasoning payloads are converted.
         reasoningKey: reasoning_content
         includeReasoningContent: true
 
-        # 不主动启用跨轮次推理历史重建。
-        # 历史推理状态不保证具有跨模型及跨 Provider 兼容性。
+        # Cross-turn reasoning history reconstruction is disabled by default;
+        # historical reasoning state is not guaranteed to be compatible across models or providers.
         # includeReasoningHistory: true
         # ==============================
 
-        # 自定义参数定义，包括控件类型、默认值、可选项及取值范围等。
+        # Custom parameter definitions (control types, defaults, options, ranges).
         # https://www.librechat.ai/docs/configuration/librechat_yaml/object_structure/custom_params
-        # 优先级顺序：paramDefinitions[].default < addParams < 用户在 UI 面板里手动选的 modelOptions
+        # Precedence: paramDefinitions[].default < addParams < manual UI modelOptions
         paramDefinitions:
           - &commonPromptPrefix
             key: promptPrefix
             optionType: model
             label: System Instructions
-            description: 设置自定义指令以包含在系统消息中，默认为空,修改系统指令可能会导致提示词缓存失效，并增加输入令牌的成本。
+            description: Set custom instructions to include in the system message (empty by default). Modifying system instructions may invalidate prompt caching and increase input token costs.
             descriptionCode: false
 
           - &commonReasoningEffort
             key: reasoning_effort
             default: ""
-            # 参数值的存储归属，支持 conversation、model、custom。
-            # reasoning_effort 使用 model 时，可与底部 Thinking 滑块联动（已实测）。
+            # Parameter storage scope: conversation, model, or custom.
+            # Using "model" links reasoning_effort with the bottom Thinking slider (verified).
             optionType: model
             options:
               - ""
@@ -92,7 +90,7 @@ endpoints:
               - auto
               - concise
 
-          # 冗长度 响应的详细度
+          # Response verbosity level
           - &commonVerbosity
             key: verbosity
             optionType: model
@@ -103,8 +101,7 @@ endpoints:
               - medium
               - high
 
-          # 控制请求的推理执行模式。
-          # 当在响应中返回时，此即为生效的执行模式
+          # Controls the reasoning execution mode for the request.
           - &commonReasoningMode
             key: reasoning_mode
             optionType: model
@@ -114,9 +111,8 @@ endpoints:
               - standard
               - pro
 
-          # 控制在后续回合中将哪些推理项渲染回模型。
-          # 如果省略或设置为 auto，则由模型确定上下文模式。gpt-5.6
-          # 模型系列默认使用 all_turns；较早的模型默认使用 current_turn。
+          # Controls which prior reasoning items are passed back on follow-up turns.
+          # When omitted or set to "auto", the model chooses the default context mode.
           - &commonReasoningContext
             key: reasoning_context
             optionType: model
@@ -127,7 +123,7 @@ endpoints:
               - current_turn
               - all_turns
 
-          # 禁止重复发送历史附件，避免不必要的文件传输与 Token 消耗。
+          # Disable resending historical attachments to avoid redundant uploads and token usage.
           - &commonResendFiles
             key: resendFiles
             default: false
@@ -136,18 +132,12 @@ endpoints:
             key: web_search
             default: false
 
-          # 模型级上下文容量与 Token 费率配置，费率单位为 USD / 百万 Token。
-          # 每个模型必须提供 prompt、completion、context。
-          # 用于上下文管理、费用展示及 LibreChat 内部计费。
-          # 暂不配置，后续按需维护。
+          # Per-model context window and token pricing (USD per 1M tokens: prompt, completion, context)
+          # for context tracking and LibreChat internal cost display. Left unset by default.
           # https://www.librechat.ai/docs/configuration/librechat_yaml/object_structure/custom_endpoint#tokenconfig
           # tokenConfig: {}
 
-
-          # 是否将 baseURL 作为完整请求地址，开启后不再自动拼接协议路径。
-          # directEndpoint: false
-
-      # 是否将 baseURL 作为完整请求地址，开启后不再自动拼接协议路径。
+      # Treat baseURL as the exact endpoint URL without appending protocol paths when true.
       # directEndpoint: false
       headers: &commonHeader
         X-Gateway-User-Id: '{{LIBRECHAT_USER_ID}}'
@@ -163,17 +153,17 @@ endpoints:
     # OpenAI Endpoint
     # ==================================================
     - name: OpenAI-G
-      # 在env中设置GatewayKey
+      # Set GATEWAY_KEY in LibreChat's environment
       apiKey: '${GATEWAY_KEY}'
 
-
-      baseURL: http://192.168.88.33:3330/openai/v1
+      # Replace 127.0.0.1:3330 with your gateway host and port (all endpoints below)
+      baseURL: http://127.0.0.1:3330/openai/v1
       iconURL: openai
       models:
         default:
           - gpt-6-luna
 
-        # LibreChat 自动拉去models list,默认为false
+        # Auto-fetch model list from the gateway (defaults to false in LibreChat)
         fetch: true
 
       addParams: *commonAddParams
@@ -186,7 +176,7 @@ endpoints:
         - frequency_penalty
         - presence_penalty
 
-        # 禁止重复发送历史附件，避免不必要的文件传输与 Token 消耗。
+        # Disable resending historical attachments to avoid redundant uploads and token usage.
         - resendFiles
         - web_search
         - imageDetail
@@ -199,8 +189,8 @@ endpoints:
         - reasoning_context
         - verbosity
 
-      # 自定义端点参数体系，包括参数模板、UI 控件、默认值及适配行为。
-      # 该配置不属于请求 Body，也不保证与 Provider 原生协议完全一致。
+      # Custom endpoint parameter overrides (UI controls, defaults, and adaptation behavior).
+      # Not part of the raw request body and not guaranteed to match native provider schemas.
       # https://www.librechat.ai/docs/configuration/librechat_yaml/object_structure/custom_endpoint#customparams
       customParams:
         <<: *commonCustomParams
@@ -221,7 +211,7 @@ endpoints:
     # ==================================================
     - name: Gemini-G
       apiKey: '${GATEWAY_KEY}'
-      baseURL: http://192.168.88.33:3330/gemini/v1
+      baseURL: http://127.0.0.1:3330/gemini/v1
       models:
         default:
           - gemini-4-hydrogen
@@ -240,7 +230,7 @@ endpoints:
         - frequency_penalty
         - presence_penalty
 
-        # 禁止重复发送历史附件，避免不必要的文件传输与 Token 消耗。
+        # Disable resending historical attachments to avoid redundant uploads and token usage.
         - resendFiles
         - web_search
         - imageDetail
@@ -270,7 +260,7 @@ endpoints:
     # ==================================================
     - name: Claude-G
       apiKey: '${GATEWAY_KEY}'
-      baseURL: http://192.168.88.33:3330/claude/v1
+      baseURL: http://127.0.0.1:3330/claude/v1
       models:
         default:
           - claude-haiku-5-5
@@ -289,7 +279,7 @@ endpoints:
         - frequency_penalty
         - presence_penalty
 
-        # 禁止重复发送历史附件，避免不必要的文件传输与 Token 消耗。
+        # Disable resending historical attachments to avoid redundant uploads and token usage.
         - resendFiles
         - web_search
         - imageDetail
@@ -329,13 +319,13 @@ endpoints:
       apiKey: '${GATEWAY_KEY}'
 
 
-      baseURL: http://192.168.88.33:3330/xai/v1
+      baseURL: http://127.0.0.1:3330/xai/v1
       iconURL: Xai
       models:
         default:
           - grok-4.7
 
-        # LibreChat 自动拉去models list,默认为false
+        # Auto-fetch model list from the gateway (defaults to false in LibreChat)
         fetch: true
 
       addParams: *commonAddParams
@@ -348,7 +338,7 @@ endpoints:
         - frequency_penalty
         - presence_penalty
 
-        # 禁止重复发送历史附件，避免不必要的文件传输与 Token 消耗。
+        # Disable resending historical attachments to avoid redundant uploads and token usage.
         - resendFiles
         - web_search
         - imageDetail
@@ -381,13 +371,13 @@ endpoints:
     - name: DeepSeek-G
       apiKey: '${GATEWAY_KEY}'
 
-      baseURL: http://192.168.88.33:3330/deepseek/v1
+      baseURL: http://127.0.0.1:3330/deepseek/v1
       iconURL: DeepSeek
       models:
         default:
           - deepseek-v4-pro
 
-        # LibreChat 自动拉去models list,默认为false
+        # Auto-fetch model list from the gateway (defaults to false in LibreChat)
         fetch: true
 
       addParams: *commonAddParams
@@ -400,7 +390,7 @@ endpoints:
         - frequency_penalty
         - presence_penalty
 
-        # 禁止重复发送历史附件，避免不必要的文件传输与 Token 消耗。
+        # Disable resending historical attachments to avoid redundant uploads and token usage.
         - resendFiles
         - web_search
         - imageDetail
@@ -431,10 +421,10 @@ endpoints:
     # ==================================================
     # Task Endpoint
     # ==================================================
-    # Title生成等辅助模型，该配置需要给请求头设置X-Gateway-Task: tile
+    # Utility model for title generation, etc.; requires X-Gateway-Task: title header
     - name: TASKModel
       apiKey: '${GATEWAY_KEY}'
-      baseURL: http://192.168.88.33:3330/openai/v1
+      baseURL: http://127.0.0.1:3330/openai/v1
       iconURL: openai
       models:
         default:
@@ -455,7 +445,7 @@ endpoints:
 # ============================================================
 mcpSettings:
   allowedAddresses:
-    - "192.168.88.33:3330"
+    - "127.0.0.1:3330"
 
 # ==================================================
 # Gateway MCP Server
@@ -463,7 +453,7 @@ mcpSettings:
 mcpServers:
   gaig-mcp:
     type: streamable-http
-    url: "http://192.168.88.33:3330/mcp/v1"
+    url: "http://127.0.0.1:3330/mcp/v1"
 
     apiKey:
       source: admin
