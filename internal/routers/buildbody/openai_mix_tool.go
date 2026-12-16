@@ -1,6 +1,7 @@
 package buildbody
 
 import (
+	"encoding/json/jsontext"
 	"fmt"
 	"go-ai-gateway/internal/servicescache"
 	"slices"
@@ -138,7 +139,7 @@ import (
 
 }*/
 
-func ResolveOpenaiMixedTools(input []map[string]any, parentID string, hasRespID bool) ([]map[string]any, error) {
+func ResolveOpenaiMixedTools(input []map[string]jsontext.Value, parentID string, hasRespID bool) ([]map[string]jsontext.Value, error) {
 	beforeCache := servicescache.GetToolCache(parentID)
 	if beforeCache == nil || len(beforeCache.Local) == 0 {
 		return input, nil
@@ -150,7 +151,7 @@ func ResolveOpenaiMixedTools(input []map[string]any, parentID string, hasRespID 
 
 	var (
 		callsCount  int
-		OutputCount int
+		outputCount int
 	)
 	callIndex := -1
 
@@ -161,14 +162,19 @@ scan:
 			break
 		}
 
-		switch value {
+		unValue, err := jsontext.AppendUnquote(nil, value)
+		if err != nil {
+			return nil, fmt.Errorf("resolveOpenaiMixedTools error %w", err)
+		}
+
+		switch string(unValue) {
 		case "function_call":
 			callsCount++
 			if callIndex == -1 {
 				callIndex = idx
 			}
 		case "function_call_output":
-			OutputCount++
+			outputCount++
 
 		default:
 			break scan
@@ -176,7 +182,7 @@ scan:
 	}
 
 	remoteCount := len(beforeCache.Remote)
-	if OutputCount != remoteCount {
+	if outputCount != remoteCount {
 		return nil, fmt.Errorf("remote tool OutputCount mismatch")
 	}
 
@@ -187,23 +193,48 @@ scan:
 		}
 	}
 
-	var calls []map[string]any
-	var callsOutput []map[string]any
+	var calls []map[string]jsontext.Value
+	var callsOutput []map[string]jsontext.Value
 
 	for _, tool := range beforeCache.Local {
-		callsOutput = append(callsOutput, map[string]any{
-			"type":    "function_call_output",
-			"call_id": tool.CallID,
-			"output":  string(tool.ResultJSON),
+		callID, err := jsontext.AppendQuote(nil, tool.CallID)
+		if err != nil {
+			return nil, fmt.Errorf("MixedTools callId OpenAI AppendQuote  error %w", err)
+		}
+
+		resultJSON, err := jsontext.AppendQuote(nil, tool.ResultJSON)
+		if err != nil {
+			return nil, fmt.Errorf("MixedTools resultJSON OpenAI AppendQuote error %w", err)
+		}
+
+		callsOutput = append(callsOutput, map[string]jsontext.Value{
+			"type":    jsontext.Value(`"function_call_output"`),
+			"call_id": callID,
+			"output":  resultJSON,
 		})
 
 		if !hasRespID {
-			calls = append(calls, map[string]any{
-				"type":      "function_call",
-				"id":        tool.FcID,
-				"call_id":   tool.CallID,
-				"name":      tool.Name,
-				"arguments": string(tool.ArgsJSON),
+			fcID, err := jsontext.AppendQuote(nil, tool.FcID)
+			if err != nil {
+				return nil, fmt.Errorf("MixedTools fcID OpenAI AppendQuote error %w", err)
+			}
+
+			toolName, err := jsontext.AppendQuote(nil, tool.Name)
+			if err != nil {
+				return nil, fmt.Errorf("MixedTools toolName OpenAI AppendQuote error %w", err)
+			}
+
+			argsJSON, err := jsontext.AppendQuote(nil, tool.ArgsJSON)
+			if err != nil {
+				return nil, fmt.Errorf("MixedTools argsJSON OpenAI AppendQuote error %w", err)
+			}
+
+			calls = append(calls, map[string]jsontext.Value{
+				"type":      jsontext.Value(`"function_call"`),
+				"id":        fcID,
+				"call_id":   callID,
+				"name":      toolName,
+				"arguments": argsJSON,
 			})
 		}
 	}

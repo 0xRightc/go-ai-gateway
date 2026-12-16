@@ -134,21 +134,8 @@ func (t *ToolCallState) CollectArgumentsDone(eventMetaData sse.EventMetaData, pr
 	return true, nil
 }
 
-func (t *ToolCallState) IsLocalItemDone(eventMetaData sse.EventMetaData) (bool, error) {
-	doneDto, err := sse.ParseSSEEvent[schemas.ResponseItemDone](eventMetaData.Data)
-	if err != nil {
-		return false, err
-	}
-
-	if doneDto.Item.Type != "function_call" {
-		return false, nil
-	}
-
-	if !slices.ContainsFunc(t.Local, func(tool CollectTool) bool {
-		return tool.Index == doneDto.OutputIndex
-	}) {
-		return false, nil
-	}
-
-	return true, nil
+func (t *ToolCallState) IsLocalItemDone(outputIndex int) bool {
+	return slices.ContainsFunc(t.Local, func(tool CollectTool) bool {
+		return tool.Index == outputIndex
+	})
 }

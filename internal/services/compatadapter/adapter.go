@@ -16,6 +16,10 @@ type CompatAdapter struct {
 
 	CompletedDto schemas.ResponseCompleted
 	HoldData     schemas.HoldStatus
+
+	// pendingCalls stores function call IDs awaiting client outputs
+	// for incremental input construction in stateful conversations.
+	pendingCalls sse.PendingCallIDs
 }
 
 func NewAdapter(dto schemas.Request, appCtx *appcontext.AppCtx) (*CompatAdapter, error) {
@@ -79,6 +83,10 @@ func (c *CompatAdapter) GetPersistData() dbtables.PersistData {
 		parameters = map[string]any{
 			"resp_id": c.CompletedDto.Response.RespID,
 		}
+
+		if len(c.pendingCalls) > 0 {
+			parameters["pending_call_ids"] = c.pendingCalls
+		}
 	}
 
 	return dbtables.BuilderPersistData(
@@ -122,6 +130,17 @@ func (c *CompatAdapter) InterceptEvent(event []byte) (bool, error) {
 			ErrDto.Error(),
 		)
 
+	case "response.output_item.done":
+		if !c.dto.Provider.SupportsStateful() {
+			return false, nil
+		}
+
+		return sse.HandleOutputItemDone(
+			eventMeta,
+			&c.pendingCalls,
+			nil,
+		)
+
 	case "response.completed":
 		err := c.parseCompleted(eventMeta)
 		if err != nil {
@@ -138,4 +157,5 @@ func (c *CompatAdapter) InterceptEvent(event []byte) (bool, error) {
 func (c *CompatAdapter) ReState() {
 	c.HoldData = schemas.HoldStatus{}
 	c.CompletedDto = schemas.ResponseCompleted{}
+	c.pendingCalls = nil
 }

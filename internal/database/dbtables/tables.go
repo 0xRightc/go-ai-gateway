@@ -77,15 +77,13 @@ func BuilderPersistData(
 		},
 	}
 
-	if parameters != nil {
-		persistData.Record = &ChatRecord{
-			ChatID:      header.ChatID,
-			UserID:      header.UserID,
-			Provider:    providerName,
-			Model:       cmp.Or(response.Response.Model, "unknown"),
-			TotalTokens: response.Response.Usage.TotalTokens,
-			Parameters:  parameters,
-		}
+	persistData.Record = &ChatRecord{
+		ChatID:      header.ChatID,
+		UserID:      header.UserID,
+		Provider:    providerName,
+		Model:       cmp.Or(response.Response.Model, "unknown"),
+		TotalTokens: response.Response.Usage.TotalTokens,
+		Parameters:  parameters,
 	}
 
 	return persistData

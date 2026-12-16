@@ -2,6 +2,7 @@ package buildbody
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"go-ai-gateway/internal/appcontext"
@@ -10,6 +11,7 @@ import (
 	"go-ai-gateway/internal/infra"
 	"go-ai-gateway/internal/provider"
 	"go-ai-gateway/internal/schemas"
+	"go-ai-gateway/internal/services/conversation"
 	"io"
 	"log/slog"
 	"net/http"
@@ -18,7 +20,7 @@ import (
 	"time"
 )
 
-func verifyInput(input []map[string]any) error {
+func verifyInput(input []map[string]jsontext.Value) (err error) {
 	inputLen := len(input)
 	if inputLen == 0 {
 		return fmt.Errorf("input is empty: invalid request")
@@ -26,28 +28,41 @@ func verifyInput(input []map[string]any) error {
 
 	last := input[inputLen-1]
 
-	if last["role"] != "user" &&
-		last["type"] != "function_call_output" {
+	role, err := jsontext.AppendUnquote(nil, last["role"])
+	itemType, err := jsontext.AppendUnquote(nil, last["type"])
+
+	if err != nil {
+		return fmt.Errorf("input is invalid: invalid request %w", err)
+	}
+
+	if string(role) != "user" &&
+		string(itemType) != "function_call_output" {
 		return fmt.Errorf("unsupported input ending")
 	}
 
 	return nil
 }
 
-func StatelessCleaning(input []map[string]any) []map[string]any {
-	return slices.DeleteFunc(input, func(item map[string]any) bool {
-		return item["type"] == "reasoning"
+func StatelessCleaning(input []map[string]jsontext.Value) []map[string]jsontext.Value {
+	return slices.DeleteFunc(input, func(item map[string]jsontext.Value) bool {
+		role, err := jsontext.AppendUnquote(nil, item["type"])
+		if err != nil {
+			slog.Error("stateless cleaning: invalid request", "error", err)
+			return false
+		}
+
+		return string(role) == "reasoning"
 	})
 }
 
 func GetLastRespID(
-	input []map[string]any,
+	input []map[string]jsontext.Value,
 	name provider.Name,
 	db *database.DBStore,
 	ctx context.Context,
 	webuiCtx frontend.HeadersMeta,
 	stateTTL *uint64,
-) ([]map[string]any, string, error) {
+) ([]map[string]jsontext.Value, string, error) {
 	if stateTTL == nil {
 		return StatelessCleaning(input), "", nil
 	}
@@ -89,7 +104,11 @@ func GetLastRespID(
 		return StatelessCleaning(input), "", nil
 	}
 
-	newInput := infra.ExtractIncrementalInput(input)
+	pendingCallIDs, _ := result.Parameters["pending_call_ids"].([]any)
+	newInput, err := conversation.ExtractIncrementalInput(input, pendingCallIDs, conversation.ResolveOpenaiItem)
+	if err != nil {
+		return nil, "", err
+	}
 	return newInput, respIDStr, nil
 
 }

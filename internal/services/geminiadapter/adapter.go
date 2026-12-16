@@ -23,6 +23,10 @@ type GeminiAdapter struct {
 	HoldData     schemas.HoldStatus
 
 	EnableIntercept bool
+
+	// pendingCalls stores function call IDs awaiting client outputs
+	// for incremental input construction in stateful conversations.
+	pendingCalls sse.PendingCallIDs
 }
 
 func NewAdapter(dto schemas.Request, appCtx *appcontext.AppCtx) (*GeminiAdapter, error) {
@@ -147,6 +151,10 @@ func (g *GeminiAdapter) GetPersistData() dbtables.PersistData {
 		parameters = map[string]any{
 			"interaction_id": g.CompletedDto.Response.RespID,
 		}
+
+		if len(g.pendingCalls) > 0 {
+			parameters["pending_call_ids"] = g.pendingCalls
+		}
 	}
 
 	return dbtables.BuilderPersistData(
@@ -172,7 +180,7 @@ func (g *GeminiAdapter) NormalizeResponse(line []byte) error {
 	if slices.ContainsFunc(Completed.Response.Output, func(item schemas.OpenaiOutputItem) bool {
 		return item.Type == "function_call"
 	}) {
-		return fmt.Errorf("Gemini non-streaming mode does not support tool execution; please switch modes and retry")
+		return fmt.Errorf("non-streaming Gemini mode does not support tool execution; please switch modes and retry")
 	}
 
 	g.CompletedDto = Completed
@@ -224,10 +232,17 @@ func (g *GeminiAdapter) InterceptEvent(line []byte) (bool, error) {
 		return false, nil
 
 	case "response.output_item.done":
+		var isLocal func(int) bool
+
 		if g.EnableIntercept {
-			return g.IsLocalItemDone(eventMetaData)
+			isLocal = g.IsLocalItemDone
 		}
-		return false, nil
+
+		return sse.HandleOutputItemDone(
+			eventMetaData,
+			&g.pendingCalls,
+			isLocal,
+		)
 
 	case "response.completed":
 		err := g.resolveCompleted(eventMetaData)
@@ -246,4 +261,5 @@ func (g *GeminiAdapter) ReState() {
 
 	g.Local = nil
 	g.Remote = nil
+	g.pendingCalls = nil
 }

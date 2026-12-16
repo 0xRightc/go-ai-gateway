@@ -2,6 +2,7 @@ package openaiadapter
 
 import (
 	"cmp"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"go-ai-gateway/internal/appcontext"
@@ -22,6 +23,10 @@ type OpenAIAdapter struct {
 	CompletedDto    schemas.ResponseCompleted
 	HoldData        schemas.HoldStatus
 	EnableIntercept bool
+
+	// pendingCalls stores function call IDs awaiting client outputs
+	// for incremental input construction in stateful conversations.
+	pendingCalls sse.PendingCallIDs
 }
 
 func NewAdapter(dto schemas.Request, appCtx *appcontext.AppCtx) (*OpenAIAdapter, error) {
@@ -30,6 +35,7 @@ func NewAdapter(dto schemas.Request, appCtx *appcontext.AppCtx) (*OpenAIAdapter,
 		appCtx:    appCtx,
 		MessageID: dto.WebUIHeaders.MessageID,
 	}
+
 	adapter.LocalFuncList = appCtx.ToolCore.GetLocalToolList(provider.Openai)
 	adapter.EnableIntercept = len(adapter.LocalFuncList) > 0
 
@@ -75,22 +81,48 @@ func (adapter *OpenAIAdapter) GetNextFuncReq() (schemas.Request, error) {
 		newRespDto.RespID = nil
 	}
 
-	var calls []map[string]any
-	var callsOutput []map[string]any
+	var calls []map[string]jsontext.Value
+	var callsOutput []map[string]jsontext.Value
 
 	for _, tool := range resultSort {
-		callsOutput = append(callsOutput, map[string]any{
-			"type":    "function_call_output",
-			"call_id": tool.CallID,
-			"output":  string(tool.ResultJSON),
+		callID, err := jsontext.AppendQuote(nil, tool.CallID)
+		if err != nil {
+			return schemas.Request{}, fmt.Errorf(
+				"openAI adapter.GetNextFuncReq callID AppendQuote err: %w", err,
+			)
+		}
+
+		resultJSON, err := jsontext.AppendQuote(nil, tool.ResultJSON)
+		if err != nil {
+			return schemas.Request{}, fmt.Errorf(
+				"openAI adapter.GetNextFuncReq resultJSON AppendQuote err: %w", err,
+			)
+		}
+
+		callsOutput = append(callsOutput, map[string]jsontext.Value{
+			"type":    jsontext.Value(`"function_call_output"`),
+			"call_id": callID,
+			"output":  resultJSON,
 		})
 		if !hasRespID {
-			calls = append(calls, map[string]any{
-				"type":      "function_call",
-				"id":        tool.FcID,
-				"call_id":   tool.CallID,
-				"name":      tool.Name,
-				"arguments": string(tool.ArgsJSON),
+			fcID, err := jsontext.AppendQuote(nil, tool.FcID)
+			if err != nil {
+				return schemas.Request{}, fmt.Errorf("openAI adapter.GetNextFuncReq fcID AppendQuote err: %w", err)
+			}
+
+			toolName, err := jsontext.AppendQuote(nil, tool.Name)
+			if err != nil {
+				return schemas.Request{}, fmt.Errorf("openAI adapter.GetNextFuncReq toolName AppendQuote err: %w", err)
+			}
+
+			argsJSON, err := jsontext.AppendQuote(nil, tool.ArgsJSON)
+
+			calls = append(calls, map[string]jsontext.Value{
+				"type":      jsontext.Value(`"function_call"`),
+				"id":        fcID,
+				"call_id":   callID,
+				"name":      toolName,
+				"arguments": argsJSON,
 			})
 		}
 	}
@@ -119,6 +151,10 @@ func (adapter *OpenAIAdapter) GetPersistData() dbtables.PersistData {
 	if adapter.CompletedDto.Response.RespID != "" {
 		parameters = map[string]any{
 			"resp_id": adapter.CompletedDto.Response.RespID,
+		}
+
+		if len(adapter.pendingCalls) > 0 {
+			parameters["pending_call_ids"] = adapter.pendingCalls
 		}
 	}
 
@@ -254,10 +290,17 @@ func (adapter *OpenAIAdapter) InterceptEvent(line []byte) (bool, error) {
 		return false, nil
 
 	case "response.output_item.done":
+		var isLocal func(int) bool
+
 		if adapter.EnableIntercept {
-			return adapter.IsLocalItemDone(eventMetaData)
+			isLocal = adapter.IsLocalItemDone
 		}
-		return false, nil
+
+		return sse.HandleOutputItemDone(
+			eventMetaData,
+			&adapter.pendingCalls,
+			isLocal,
+		)
 
 	case "response.completed":
 		err := adapter.parseCompleted(eventMetaData)
@@ -279,5 +322,6 @@ func (adapter *OpenAIAdapter) ReState() {
 
 	adapter.Local = nil
 	adapter.Remote = nil
+	adapter.pendingCalls = nil
 
 }

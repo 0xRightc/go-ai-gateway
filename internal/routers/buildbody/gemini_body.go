@@ -10,6 +10,7 @@ import (
 	"go-ai-gateway/internal/infra"
 	"go-ai-gateway/internal/provider"
 	"go-ai-gateway/internal/schemas"
+	"go-ai-gateway/internal/services/conversation"
 	"go-ai-gateway/internal/services/geminiconv"
 	"io"
 	"log/slog"
@@ -32,24 +33,6 @@ func validateInput(input []geminiconv.InputItemToGemini) error {
 	}
 
 	return nil
-}
-
-func buildStatefulInput(input []geminiconv.InputItemToGemini) []geminiconv.InputItemToGemini {
-	start := len(input)
-
-	for _, item := range slices.Backward(input) {
-		if item.Type != "function_result" {
-			break
-		}
-
-		start--
-	}
-
-	if start == len(input) {
-		return input[start-1:]
-	}
-
-	return input[start:]
 }
 
 // Notes:
@@ -113,8 +96,16 @@ func getLastInteractionID(
 		return newDto, nil
 	}
 
+	pendingCallIDs, _ := record.Parameters["pending_call_ids"].([]any)
+	newInput, err := conversation.ExtractIncrementalInput(newDto.Input, pendingCallIDs, conversation.ResolveGeminiItem)
+	if err != nil {
+
+		return newDto, err
+	}
+
 	newDto.InteractionID = new(interactionID)
-	newDto.Input = buildStatefulInput(newDto.Input)
+	newDto.Input = newInput
+
 	return newDto, nil
 }
 
@@ -146,7 +137,7 @@ func BuildGeminiBody(
 		return schemas.Request{}, fmt.Errorf("body Gemini model is empty")
 	}
 
-	if err := infra.VerifyIllegalModel(newDto.Model, appCtx.Settings.GetProviderConfig(provider.Gemini)); err != nil {
+	if err := infra.VerifyIllegalModel(newDto.Model, providerConfig); err != nil {
 
 		return schemas.Request{}, err
 	}

@@ -34,7 +34,8 @@ type ResponseFuncCallDone struct {
 type ResponseItemDone struct {
 	Type string `json:"type"`
 	Item struct {
-		Type string `json:"type"`
+		Type   string `json:"type"`
+		CallID string `json:"call_id"`
 	} `json:"item"`
 	OutputIndex int `json:"output_index"`
 }

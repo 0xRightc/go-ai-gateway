@@ -137,15 +137,26 @@ type GlobalConfig struct {
 	ProviderMap map[provider.Name]ProviderConfig `yaml:"provider"`
 }
 
-type SnapGlobalConfig GlobalConfig
+func validateGlobalConfig(global *GlobalConfig) error {
+	switch {
+	case global == nil:
+		return fmt.Errorf("global config is nil")
 
-func (c *GlobalConfig) UnmarshalYAML(node *yaml.Node) error {
-	if err := node.Decode((*SnapGlobalConfig)(c)); err != nil {
-		return fmt.Errorf("invalid global config: %w", err)
+	case global.Server.Host == "":
+		return fmt.Errorf("settings_config: server.host is required")
+
+	case global.Server.Port == 0:
+		return fmt.Errorf("settings_config: server.port is required")
+
+	case global.FrontEnd.Name == "":
+		return fmt.Errorf("settings_config: frontend.name is required")
+
+	case len(global.ProviderMap) == 0:
+		return fmt.Errorf("settings_config: at least one provider is required")
 	}
 
-	if c.Server.EnableMCP {
-		for name, cfg := range c.ProviderMap {
+	if global.Server.EnableMCP {
+		for name, cfg := range global.ProviderMap {
 			if cfg.EnableInternalTools {
 				return fmt.Errorf(
 					"MCP and internal tools are mutually exclusive: provider %q",
@@ -156,4 +167,15 @@ func (c *GlobalConfig) UnmarshalYAML(node *yaml.Node) error {
 	}
 
 	return nil
+
+}
+
+type SnapGlobalConfig GlobalConfig
+
+func (c *GlobalConfig) UnmarshalYAML(node *yaml.Node) error {
+	if err := node.Decode((*SnapGlobalConfig)(c)); err != nil {
+		return fmt.Errorf("invalid global config: %w", err)
+	}
+
+	return validateGlobalConfig(c)
 }

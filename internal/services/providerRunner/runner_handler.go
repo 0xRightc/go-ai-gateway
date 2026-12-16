@@ -108,7 +108,13 @@ func RunnerHandler(transform ResponseTransform, appCtx *appcontext.AppCtx, dto s
 			return
 
 		}
+
+		//===============================
+		//printReader, fn := debugutils.PrintTeeSSE(reader)
+		//===============================
 		buf := bufio.NewReader(reader)
+
+		//defer fn()
 
 		for {
 			if dto.ReqCtx.Err() != nil {

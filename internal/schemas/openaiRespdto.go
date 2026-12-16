@@ -66,7 +66,7 @@ type OpenAIRespDTO struct {
 	Stream       bool                        `json:"stream"`
 	Model        string                      `json:"model"`
 	Tools        []map[string]jsontext.Value `json:"tools"`
-	Input        []map[string]any            `json:"input"`
+	Input        []map[string]jsontext.Value `json:"input"`
 
 	RespID *string `json:"previous_response_id,omitzero"`
 	Store  bool    `json:"store"`
@@ -89,7 +89,7 @@ func NewOpenAIReqDTO() *OpenAIRespDTO {
 	return &OpenAIRespDTO{
 		Instructions: SystemPrompt,
 		Tools:        make([]map[string]jsontext.Value, 0),
-		Input:        make([]map[string]any, 0),
+		Input:        make([]map[string]jsontext.Value, 0),
 		Store:        true,
 
 		ToolChoice: "auto",

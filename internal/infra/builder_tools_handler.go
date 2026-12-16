@@ -99,7 +99,8 @@ func BuilderToolsHandler[T ~map[string]jsontext.Value](
 	denyList := settings.GetDenyTools()
 	currentTools = cleanDenyTool(currentTools, denyList)
 
-	if name == provider.Openai || name == provider.Gemini {
+	if len(currentTools) == 0 &&
+		(name == provider.Openai || name == provider.Gemini) {
 		internalTools := toolCore.GetLocalTool(name)
 		for _, tool := range internalTools {
 			currentTools = append(currentTools, tool)

@@ -160,11 +160,23 @@ web_search: {}
 # EnableInternalTools: (Optional; openai, gemini only)
 #   Enable the Gateway's internal tool orchestration for this provider.
 #
+#   Legacy compatibility mode. This feature is being deprioritized
+#   and is retained primarily for clients with limited tool execution
+#   capabilities. Enabling it is not recommended unless explicitly
+#   required by your client or workflow.
+#
+#   For new integrations, prefer client-managed function calling,
+#   MCP, or provider-native tools where supported.
+#
 #   When enabled, the Gateway injects registered internal tools,
 #   intercepts their function calls, executes them locally, and manages
-#   follow-up upstream requests as needed. Intended as a compatibility
-#   mode for clients and workflows that rely on Gateway-managed
-#   orchestration.
+#   follow-up upstream requests as needed.
+#
+#   Injection policy:
+#     Internal tools are injected only when no client-provided tools
+#     remain after deny-list filtering.
+#     Client-provided tools take precedence over internal tools.
+#     Mixed internal and external tool orchestration is unsupported.
 #
 #   Mutual exclusion:
 #     Must be false when `server.EnableMCP` is true.

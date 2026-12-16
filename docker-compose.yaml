@@ -13,3 +13,11 @@ services:
 
     restart: unless-stopped
     stop_grace_period: 20s
+
+    networks:
+      - gaig-net
+
+networks:
+  gaig-net:
+    external: true
+    name: gaig-net
